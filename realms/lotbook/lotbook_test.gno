@@ -1,0 +1,192 @@
+package lotbook
+
+import (
+	"chain"
+	"strings"
+	"testing"
+	"time"
+
+	"gno.land/p/nt/uassert/v0"
+)
+
+// Deterministic test users (same derivation as gno.land/p/nt/testutils).
+var (
+	seller  address = "g1wdjkuer9wgc47h6lta047h6lta047h6l56jtjc"
+	bidder1 address = "g1wfjkx6tsd9jkuap3ta047h6lta047h6lkk20gv"
+	bidder2 address = "g1wdjkuer9wge97h6lta047h6lta047h6ltfacad"
+)
+
+func resetTestState() {
+	nextID = 1
+	lots = make(map[int]*Lot)
+	pending = make(map[address]int64)
+}
+
+func pkgAddr() address {
+	return chain.PackageAddress("gno.land/r/dev/lotbook")
+}
+
+func ugnotCoins(amount int64) chain.Coins {
+	return chain.NewCoins(chain.NewCoin(ugnot, amount))
+}
+
+func TestCreateAndRender(cur realm, t *testing.T) {
+	defer resetTestState()
+	// SetRealm must run in the test frame, not a helper, or Previous() stays this realm.
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "Used tractor", "Working, 4.000 hours", 1_000_000, 50_000, 3600)
+	if id != 1 {
+		t.Fatalf("first id: got %d", id)
+	}
+	lot := GetLot(id)
+	if lot.Seller != seller || lot.Title != "Used tractor" || lot.Reserve != 1_000_000 || lot.Status != statusOpen {
+		t.Fatalf("unexpected lot: %+v", lot)
+	}
+	page := Render("")
+	if !strings.Contains(page, "Used tractor") || !strings.Contains(page, "open") {
+		t.Fatalf("catalog missing lot:\n%s", page)
+	}
+	detail := Render("1")
+	if !strings.Contains(detail, "Used tractor") || !strings.Contains(detail, seller.String()) {
+		t.Fatalf("detail missing fields:\n%s", detail)
+	}
+}
+
+func TestBidRules(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "Lot A", "", 100, 10, 3600)
+
+	testing.SetRealm(testing.NewUserRealm(seller))
+	testing.SetOriginSend(ugnotCoins(100))
+	uassert.AbortsWithMessage(t, cur, "seller cannot bid", func() { Bid(cross(cur), id) })
+
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(90))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(90))
+	uassert.AbortsWithMessage(t, cur, "bid too low", func() { Bid(cross(cur), id) })
+
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(100))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(100))
+	Bid(cross(cur), id)
+	lot := GetLot(id)
+	if lot.HighestBid != 100 || lot.HighestBidder != bidder1 {
+		t.Fatalf("first bid not recorded: %+v", lot)
+	}
+
+	testing.SetRealm(testing.NewUserRealm(bidder2))
+	testing.SetOriginSend(ugnotCoins(109))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(109))
+	uassert.AbortsWithMessage(t, cur, "bid too low", func() { Bid(cross(cur), id) })
+
+	testing.SetRealm(testing.NewUserRealm(bidder2))
+	testing.SetOriginSend(ugnotCoins(110))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(110))
+	Bid(cross(cur), id)
+	lot = GetLot(id)
+	if lot.HighestBid != 110 || lot.HighestBidder != bidder2 {
+		t.Fatalf("second bid not recorded: %+v", lot)
+	}
+	if PendingOf(bidder1) != 100 {
+		t.Fatalf("outbid refund pending: got %d", PendingOf(bidder1))
+	}
+}
+
+func TestWithdrawAndSettle(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "Lot B", "reserve 200", 200, 50, 3600)
+
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(200))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(200))
+	Bid(cross(cur), id)
+
+	testing.SetRealm(testing.NewUserRealm(bidder2))
+	testing.SetOriginSend(ugnotCoins(250))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(250))
+	Bid(cross(cur), id)
+
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	Withdraw(cross(cur))
+	if PendingOf(bidder1) != 0 {
+		t.Fatalf("pending should be cleared")
+	}
+
+	testing.SetRealm(testing.NewUserRealm(seller))
+	uassert.AbortsWithMessage(t, cur, "auction still open", func() { Settle(cross(cur), id) })
+
+	lots[id].EndsAt = time.Now().Unix() - 1
+	testing.SetRealm(testing.NewUserRealm(seller))
+	Settle(cross(cur), id)
+	lot := GetLot(id)
+	if lot.Status != statusSettled {
+		t.Fatalf("expected settled, got %s", lot.Status)
+	}
+}
+
+func TestUnsoldRefundAndCancel(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "High reserve", "", 1_000, 10, 3600)
+
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	uassert.AbortsWithMessage(t, cur, "only the seller can cancel", func() { Cancel(cross(cur), id) })
+
+	testing.SetRealm(testing.NewUserRealm(seller))
+	Cancel(cross(cur), id)
+	if GetLot(id).Status != statusCancelled {
+		t.Fatalf("expected cancelled")
+	}
+
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id2 := CreateLot(cross(cur), "Almost", "", 1_000, 10, 3600)
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(100))
+	uassert.AbortsWithMessage(t, cur, "bid too low", func() { Bid(cross(cur), id2) })
+
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id3 := CreateLot(cross(cur), "Cancel blocked", "", 50, 10, 3600)
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(50))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(50))
+	Bid(cross(cur), id3)
+	testing.SetRealm(testing.NewUserRealm(seller))
+	uassert.AbortsWithMessage(t, cur, "cannot cancel after a bid", func() { Cancel(cross(cur), id3) })
+
+	// Defensive unsold path: Bid already enforces the reserve, so the test
+	// raises the reserve after the fact to exercise the refund on Settle.
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id4 := CreateLot(cross(cur), "Defensive unsold", "", 50, 10, 3600)
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(50))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(50))
+	Bid(cross(cur), id4)
+	lots[id4].Reserve = 10_000
+	lots[id4].EndsAt = time.Now().Unix() - 1
+	testing.SetRealm(testing.NewUserRealm(seller))
+	Settle(cross(cur), id4)
+	if GetLot(id4).Status != statusUnsold {
+		t.Fatalf("expected unsold, got %s", GetLot(id4).Status)
+	}
+	if PendingOf(bidder1) != 50 {
+		t.Fatalf("unsold refund pending: got %d", PendingOf(bidder1))
+	}
+}
+
+func TestUnknownLotAndRender(cur realm, t *testing.T) {
+	defer resetTestState()
+	page := Render("")
+	if !strings.Contains(page, "No lots yet") {
+		t.Fatalf("empty catalog:\n%s", page)
+	}
+	if Render("nope") != "Lotbook: unknown path." {
+		t.Fatalf("bad path")
+	}
+	if Render("99") != "Lotbook: lot not found." {
+		t.Fatalf("missing lot")
+	}
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	uassert.AbortsWithMessage(t, cur, "lot not found", func() { Bid(cross(cur), 1) })
+}

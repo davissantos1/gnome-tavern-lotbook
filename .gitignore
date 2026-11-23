@@ -1,0 +1,18 @@
+# chaves, senhas e keybase local — nunca commitar
+secrets/
+*.key
+*.mnemonic
+*.seed
+keypass
+.env
+.env.*
+
+# caches e saídas locais
+.tmp/
+.gno/
+*.out
+*.log
+
+# binários e dumps
+*.swp
+.DS_Store
