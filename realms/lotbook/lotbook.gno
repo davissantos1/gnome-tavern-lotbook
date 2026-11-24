@@ -4,6 +4,8 @@ import (
 	"chain"
 	"chain/banker"
 	"chain/runtime/unsafe"
+	"crypto/sha256"
+	"encoding/hex"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +23,8 @@ const (
 	statusSettled   = "settled"
 	statusUnsold    = "unsold"
 	statusCancelled = "cancelled"
+	auctionEnglish  = "english"
+	auctionSealed   = "sealed-bid"
 )
 
 // Lot is a single English auction denominated in ugnot.
@@ -36,18 +40,30 @@ type Lot struct {
 	HighestBid    int64
 	HighestBidder address
 	Status        string
+	AuctionType   string
+	CommitEndsAt  int64
+	RevealEndsAt  int64
+	Deposit       int64
+}
+
+type SealedBid struct {
+	Commitment string
+	Revealed   bool
+	Amount     int64
 }
 
 var (
-	nextID  int
-	lots    map[int]*Lot
-	pending map[address]int64
+	nextID     int
+	lots       map[int]*Lot
+	pending    map[address]int64
+	sealedBids map[int]map[address]*SealedBid
 )
 
 func init() {
 	nextID = 1
 	lots = make(map[int]*Lot)
 	pending = make(map[address]int64)
+	sealedBids = make(map[int]map[address]*SealedBid)
 }
 
 // requireUser checks a previous-realm snapshot. It must not take realm as
@@ -91,8 +107,169 @@ func CreateLot(cur realm, title, description string, reserve, increment, duratio
 		Increment:   increment,
 		EndsAt:      time.Now().Unix() + durationSec,
 		Status:      statusOpen,
+		AuctionType: auctionEnglish,
 	}
 	return id
+}
+
+// CreateSealedLot opens a commit-reveal auction. Every bidder escrows the same
+// published deposit, so the transfer amount does not disclose their bid.
+func CreateSealedLot(cur realm, title, description string, reserve, deposit, commitDurationSec, revealDurationSec int64) int {
+	prev := cur.Previous()
+	_ = requireUser(prev.IsUserCall(), prev.Address())
+	title = strings.TrimSpace(title)
+	if title == "" {
+		panic("title required")
+	}
+	if reserve <= 0 || deposit < reserve || commitDurationSec <= 0 || revealDurationSec <= 0 {
+		panic("invalid sealed auction parameters")
+	}
+	maxInt64 := int64(^uint64(0) >> 1)
+	now := time.Now().Unix()
+	if commitDurationSec > maxInt64-now || revealDurationSec > maxInt64-now-commitDurationSec {
+		panic("sealed auction duration overflow")
+	}
+	id := nextID
+	nextID++
+	lots[id] = &Lot{ID: id, Seller: prev.Address(), Title: title, Description: strings.TrimSpace(description), Reserve: reserve, Increment: 1, EndsAt: now + commitDurationSec, CommitEndsAt: now + commitDurationSec, RevealEndsAt: now + commitDurationSec + revealDurationSec, Deposit: deposit, Status: statusOpen, AuctionType: auctionSealed}
+	sealedBids[id] = make(map[address]*SealedBid)
+	return id
+}
+
+// SealedBidCommitment returns the SHA-256 commitment expected by CommitSealedBid.
+// Keep the salt secret and use a fresh, high-entropy value for every lot.
+func SealedBidCommitment(lotID int, bidder address, amount int64, salt string) string {
+	if amount <= 0 || strings.TrimSpace(salt) == "" {
+		panic("invalid sealed bid")
+	}
+	preimage := "lotbook-sealed-v1|" + strconv.Itoa(lotID) + "|" + bidder.String() + "|" + strconv.FormatInt(amount, 10) + "|" + salt
+	digest := sha256.Sum256([]byte(preimage))
+	return hex.EncodeToString(digest[:])
+}
+
+// CommitSealedBid escrows the lot's fixed deposit and records one commitment.
+func CommitSealedBid(cur realm, lotID int, commitment string) {
+	prev := cur.Previous()
+	caller := requireUser(prev.IsUserCall(), prev.Address())
+	lot := getLot(lotID)
+	if lot.AuctionType != auctionSealed {
+		panic("not a sealed-bid lot")
+	}
+	if lot.Status != statusOpen || time.Now().Unix() >= lot.CommitEndsAt {
+		panic("commit phase ended")
+	}
+	if caller == lot.Seller {
+		panic("seller cannot bid")
+	}
+	if len(commitment) != 64 {
+		panic("invalid commitment")
+	}
+	for _, ch := range commitment {
+		if !(ch >= '0' && ch <= '9') && !(ch >= 'a' && ch <= 'f') {
+			panic("invalid commitment")
+		}
+	}
+	sentCoins := unsafe.OriginSend()
+	if sentCoins.AmountOf(ugnot) != lot.Deposit || sentCoins.String() != chain.NewCoins(chain.NewCoin(ugnot, lot.Deposit)).String() {
+		panic("must send exact deposit")
+	}
+	if sealedBids[lotID][caller] != nil {
+		panic("commitment already exists")
+	}
+	sealedBids[lotID][caller] = &SealedBid{Commitment: commitment}
+}
+
+// RevealSealedBid reveals a committed amount during the reveal window.
+func RevealSealedBid(cur realm, lotID int, amount int64, salt string) {
+	prev := cur.Previous()
+	caller := requireUser(prev.IsUserCall(), prev.Address())
+	lot := getLot(lotID)
+	if lot.AuctionType != auctionSealed {
+		panic("not a sealed-bid lot")
+	}
+	now := time.Now().Unix()
+	if now < lot.CommitEndsAt {
+		panic("commit phase still open")
+	}
+	if now >= lot.RevealEndsAt {
+		panic("reveal phase ended")
+	}
+	entry := sealedBids[lotID][caller]
+	if entry == nil {
+		panic("no commitment")
+	}
+	if entry.Revealed {
+		panic("already revealed")
+	}
+	if amount < lot.Reserve || amount > lot.Deposit {
+		panic("invalid revealed bid amount")
+	}
+	if SealedBidCommitment(lotID, caller, amount, salt) != entry.Commitment {
+		panic("commitment mismatch")
+	}
+	entry.Revealed = true
+	entry.Amount = amount
+}
+
+// SettleSealedLot refunds revealed bidders, pays the highest valid bid and
+// transfers unrevealed deposits to the seller as the non-reveal slash.
+func SettleSealedLot(cur realm, lotID int) {
+	prev := cur.Previous()
+	_ = requireUser(prev.IsUserCall(), prev.Address())
+	lot := getLot(lotID)
+	if lot.AuctionType != auctionSealed {
+		panic("not a sealed-bid lot")
+	}
+	if lot.Status != statusOpen {
+		panic("lot not open")
+	}
+	if time.Now().Unix() < lot.RevealEndsAt {
+		panic("reveal phase still open")
+	}
+	var winner address
+	var winningBid int64
+	var slashTotal int64
+	for bidder, entry := range sealedBids[lotID] {
+		if !entry.Revealed {
+			if slashTotal > int64(^uint64(0)>>1)-lot.Deposit {
+				panic("slash total overflow")
+			}
+			slashTotal += lot.Deposit
+			continue
+		}
+		if entry.Amount > winningBid || (entry.Amount == winningBid && entry.Amount > 0 && bidder.String() < winner.String()) {
+			winner = bidder
+			winningBid = entry.Amount
+		}
+	}
+	maxInt64 := int64(^uint64(0) >> 1)
+	if winningBid > maxInt64-slashTotal {
+		panic("settlement total overflow")
+	}
+	lot.Status = statusSettled
+	for bidder, entry := range sealedBids[lotID] {
+		if entry.Revealed {
+			refund := lot.Deposit
+			if bidder == winner {
+				refund -= winningBid
+			}
+			if refund > 0 {
+				maxInt64 := int64(^uint64(0) >> 1)
+				if pending[bidder] > maxInt64-refund {
+					panic("refund total overflow")
+				}
+				pending[bidder] += refund
+			}
+		}
+	}
+	payout := slashTotal + winningBid
+	if payout > 0 {
+		bk := banker.NewBanker(banker.BankerTypeRealmSend, cur)
+		bk.SendCoins(cur.Address(), lot.Seller, chain.NewCoins(chain.NewCoin(ugnot, payout)))
+	}
+	if winner == "" {
+		lot.Status = statusUnsold
+	}
 }
 
 // Bid places an English bid. Send the bid in ugnot with -send; the previous
@@ -231,7 +408,7 @@ func Render(path string) string {
 func renderCatalog() string {
 	var b strings.Builder
 	b.WriteString("# Lotbook\n\n")
-	b.WriteString("On-chain English auctions, settled in ugnot. Open a lot, bid, withdraw if outbid, and settle after the clock.\n\n")
+	b.WriteString("On-chain auctions in ugnot: English bidding or sealed commit-reveal. Open a lot, follow its rules, and withdraw available refunds.\n\n")
 	if nextID == 1 {
 		b.WriteString("_No lots yet._\n")
 		return b.String()
@@ -281,14 +458,51 @@ func renderLot(lot *Lot) string {
 	b.WriteString(lot.Seller.String())
 	b.WriteString("`\n- Status: ")
 	b.WriteString(lot.Status)
+	b.WriteString("\n- Auction type: ")
+	b.WriteString(lot.AuctionType)
 	b.WriteString("\n- Reserve: ")
 	b.WriteString(formatUgnot(lot.Reserve))
 	b.WriteString("\n- Increment: ")
 	b.WriteString(formatUgnot(lot.Increment))
 	b.WriteString("\n- Ends: ")
 	b.WriteString(formatTime(lot.EndsAt))
+	if lot.AuctionType == auctionSealed {
+		b.WriteString("\n- Commit deadline: ")
+		b.WriteString(formatTime(lot.CommitEndsAt))
+		b.WriteString("\n- Reveal deadline: ")
+		b.WriteString(formatTime(lot.RevealEndsAt))
+		b.WriteString("\n- Fixed bidder deposit: ")
+		b.WriteString(formatUgnot(lot.Deposit))
+		b.WriteString("\n- Rule: unrevealed deposits are forfeited to the seller; revealed non-winners can withdraw their deposit.")
+		if time.Now().Unix() < lot.CommitEndsAt {
+			b.WriteString("\n- Phase: commit (bid amounts remain hidden)")
+		} else if time.Now().Unix() < lot.RevealEndsAt {
+			b.WriteString("\n- Phase: reveal")
+		} else {
+			b.WriteString("\n- Phase: settlement")
+		}
+		if time.Now().Unix() >= lot.CommitEndsAt {
+			var shownWinner address
+			var shownBid int64
+			for bidder, entry := range sealedBids[lot.ID] {
+				if entry.Revealed && (entry.Amount > shownBid || (entry.Amount == shownBid && entry.Amount > 0 && bidder.String() < shownWinner.String())) {
+					shownWinner = bidder
+					shownBid = entry.Amount
+				}
+			}
+			if shownBid > 0 {
+				b.WriteString("\n- Highest revealed bid: ")
+				b.WriteString(formatUgnot(shownBid))
+				b.WriteString(" by `")
+				b.WriteString(shownWinner.String())
+				b.WriteString("`")
+			}
+		}
+	}
 	b.WriteString("\n- Highest bid: ")
-	if lot.HighestBid > 0 {
+	if lot.AuctionType == auctionSealed {
+		b.WriteString("hidden during commit phase")
+	} else if lot.HighestBid > 0 {
 		b.WriteString(formatUgnot(lot.HighestBid))
 		b.WriteString(" by `")
 		b.WriteString(lot.HighestBidder.String())

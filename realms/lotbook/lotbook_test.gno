@@ -3,6 +3,7 @@ package lotbook
 import (
 	"chain"
 	"chain/banker"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,12 +16,14 @@ var (
 	seller  address = "g1wdjkuer9wgc47h6lta047h6lta047h6l56jtjc"
 	bidder1 address = "g1wfjkx6tsd9jkuap3ta047h6lta047h6lkk20gv"
 	bidder2 address = "g1wdjkuer9wge97h6lta047h6lta047h6ltfacad"
+	bidder3 address = "g1wdjkuer9wge97h6lta047h6lta047h6ltdddd"
 )
 
 func resetTestState() {
 	nextID = 1
 	lots = make(map[int]*Lot)
 	pending = make(map[address]int64)
+	sealedBids = make(map[int]map[address]*SealedBid)
 }
 
 func pkgAddr() address {
@@ -393,4 +396,82 @@ func TestWithdrawAggregatesOutbidRefundsAcrossLots(cur realm, t *testing.T) {
 	if got := banker.NewReadonlyBanker().GetCoins(bidder1).AmountOf(ugnot); got != 30 {
 		t.Fatalf("withdraw paid %d ugnot, want 30", got)
 	}
+}
+
+func TestSealedBidCommitRevealSlashAndSettle(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateSealedLot(cross(cur), "Sealed lot", "", 50, 100, 60, 60)
+	if GetLot(id).AuctionType != auctionSealed {
+		t.Fatal("auction type not stored")
+	}
+	if page := Render(strconv.Itoa(id)); !strings.Contains(page, "Fixed bidder deposit") || !strings.Contains(page, "bid amounts remain hidden") {
+		t.Fatalf("sealed lot page must explain commit phase:\n%s", page)
+	}
+	secret1, secret2 := "private-salt-one", "private-salt-two"
+	hash1 := SealedBidCommitment(id, bidder1, 80, secret1)
+	hash2 := SealedBidCommitment(id, bidder2, 70, secret2)
+	hash3 := SealedBidCommitment(id, bidder3, 60, "private-salt-three")
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(100))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(100))
+	CommitSealedBid(cross(cur), id, hash1)
+	uassert.AbortsWithMessage(t, cur, "commitment already exists", func() { CommitSealedBid(cross(cur), id, hash1) })
+	testing.SetRealm(testing.NewUserRealm(bidder2))
+	testing.SetOriginSend(ugnotCoins(100))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(100))
+	CommitSealedBid(cross(cur), id, hash2)
+	testing.SetRealm(testing.NewUserRealm(bidder3))
+	testing.SetOriginSend(ugnotCoins(100))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(100))
+	CommitSealedBid(cross(cur), id, hash3)
+	uassert.AbortsWithMessage(t, cur, "commit phase still open", func() { RevealSealedBid(cross(cur), id, 70, secret2) })
+	lots[id].CommitEndsAt = time.Now().Unix() - 1
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	uassert.AbortsWithMessage(t, cur, "commitment mismatch", func() { RevealSealedBid(cross(cur), id, 80, "wrong-salt") })
+	RevealSealedBid(cross(cur), id, 80, secret1)
+	if page := Render(strconv.Itoa(id)); !strings.Contains(page, "Highest revealed bid: 80 ugnot") {
+		t.Fatalf("sealed lot page missing revealed high bid:\n%s", page)
+	}
+	testing.SetRealm(testing.NewUserRealm(bidder2))
+	RevealSealedBid(cross(cur), id, 70, secret2)
+	uassert.AbortsWithMessage(t, cur, "already revealed", func() { RevealSealedBid(cross(cur), id, 80, secret1) })
+	lots[id].RevealEndsAt = time.Now().Unix() + 60
+	testing.SetRealm(testing.NewUserRealm(seller))
+	uassert.AbortsWithMessage(t, cur, "reveal phase still open", func() { SettleSealedLot(cross(cur), id) })
+	lots[id].RevealEndsAt = time.Now().Unix() - 1
+	// Bidder 3 deliberately never reveals; that fixed deposit is slashed to seller.
+	SettleSealedLot(cross(cur), id)
+	if GetLot(id).Status != statusSettled {
+		t.Fatalf("expected settled, got %s", GetLot(id).Status)
+	}
+	if PendingOf(bidder1) != 20 {
+		t.Fatalf("winner excess deposit refund: got %d want 20", PendingOf(bidder1))
+	}
+	if PendingOf(bidder2) != 100 {
+		t.Fatalf("revealed losing bidder deposit refund: got %d want 100", PendingOf(bidder2))
+	}
+	if PendingOf(bidder3) != 0 {
+		t.Fatalf("unrevealed bidder must not receive refund")
+	}
+	bk := banker.NewBanker(banker.BankerTypeRealmSend, cur)
+	if got := bk.GetCoins(seller).AmountOf(ugnot); got != 180 {
+		t.Fatalf("seller proceeds (80 bid + 100 slash): got %d", got)
+	}
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	Withdraw(cross(cur))
+	if PendingOf(bidder1) != 0 {
+		t.Fatal("winner refund remains pending")
+	}
+}
+
+func TestSealedBidRejectsBadDepositAndCommitment(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateSealedLot(cross(cur), "Sealed", "", 10, 20, 60, 60)
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	uassert.AbortsWithMessage(t, cur, "invalid commitment", func() { CommitSealedBid(cross(cur), id, "not-a-hash") })
+	testing.SetOriginSend(ugnotCoins(19))
+	uassert.AbortsWithMessage(t, cur, "must send exact deposit", func() { CommitSealedBid(cross(cur), id, SealedBidCommitment(id, bidder1, 10, "salt")) })
+	uassert.AbortsWithMessage(t, cur, "invalid sealed auction parameters", func() { CreateSealedLot(cross(cur), "bad", "", 30, 20, 1, 1) })
 }

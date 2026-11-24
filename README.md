@@ -2,7 +2,9 @@
 
 Casa de leilão em inglês, on-chain, para o hackathon [Gnome Tavern](https://dorahacks.io/hackathon/gnome-tavern) da Gno.land. O nome não usa o prefixo "Gno" (isso desclassifica).
 
-O realm aceita lotes com reserva e incremento, recebe lances em `ugnot` com escrow, devolve o lance deslocado via `Withdraw` e liquida depois do prazo. O catálogo e a ficha do lote renderizam em Markdown no gnoweb.
+O realm aceita leilões ingleses com reserva e incremento e leilões sealed-bid com commit-reveal. Todos os depósitos sealed são do mesmo valor publicado, para o envio de fundos não denunciar o lance. O catálogo e a ficha do lote renderizam em Markdown no gnoweb.
+
+No sealed-bid, o comprador chama `SealedBidCommitment(lotID, bidder, amount, salt)` e guarda o salt localmente. Durante a fase de commit, chama `CommitSealedBid` enviando exatamente o depósito fixo do lote. Durante a janela de reveal, chama `RevealSealedBid` com o valor e o salt. A fórmula versionada é SHA-256 de `lotbook-sealed-v1|lotID|endereço|valor|salt`; use um salt aleatório forte e único por lote. Depois da janela, `SettleSealedLot` paga o maior lance revelado, devolve os depósitos dos demais via `Withdraw` e transfere depósitos sem reveal ao vendedor. Empates são decididos pelo menor endereço em ordem lexicográfica.
 
 ## Desenvolvimento local (sem faucet)
 
