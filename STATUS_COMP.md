@@ -1,15 +1,10 @@
-MELHOR_SCORE: nenhum ainda (competição julgada; 21/21 testes locais passando, sem deploy na Onyx)
-PROXIMO_PASSO: L4 — obter ugnot pelo faucet manual; então preparar e validar o deploy reproduzível na Onyx.
+MELHOR_SCORE: nenhum ainda (competição julgada; 22/22 testes locais passando, sem deploy na Onyx)
+PROXIMO_PASSO: Davi obter ugnot pelo faucet manual; então concluir deploy reproduzível e validar gnoweb na Onyx.
 
 # Status — Gnome Tavern / Lotbook
 
-- 23/11/2026: pasta criada, regras oficiais lidas, ideia Lotbook escolhida, toolchain Gno v1.8.0, realm com testes iniciais. Sem inscrição ou envio.
-- Faucet da Onyx exige captcha no hub; a API retorna `invalid captcha request`. O deploy depende de ugnot obtido pelo Davi no faucet; desenvolvimento local não depende disso.
-- 23/11/2026 22:48 BRT — L1: revisão do leilão inglês; proteção contra overflow em `HighestBid + Increment` e testes de borda para input inválido, lance após prazo, saque zerado/repetido, settle duplicado, isolamento entre lotes e snapshot de `GetLot`. `./scripts/test.sh`: 16/16.
-- 23/11/2026 23:59 BRT — L2: anti-sniping com janela/extensão de 120 s e saque agregado de reembolsos. `./scripts/test.sh`: 19/19; `git diff --check` limpo; `secrets/` e `keypass` ignorados.
-- 24/11/2026 00:36 BRT — L3: modo sealed-bid com compromisso SHA-256 vinculado a lote/endereço, depósitos fixos, janelas commit/reveal, reembolso por saque, slash de não revelação e desempate pelo menor endereço lexicográfico. Render explica fase e regras; README registra fórmula/fluxo. Testes verificam erro de hash, reveal cedo/duplicado, maior lance, reembolso de perdedor, slash, payout e saque. `OMP_NUM_THREADS=4 ./scripts/test.sh`: 21/21; `gno fmt` aplicado; `git diff --check` limpo. Gas local do teste de settlement sealed: 13.928.527 (diagnóstico do runner, não estimativa de gas da rede).
-- Tentativa que falhou durante implementação: asserção de settle antecipado usava deadline já vencido; corrigido o fixture para manter a janela aberta e depois avançar o prazo. Também removido `fmt`, que `gno test` aceita, mas o node runtime não importa. A versão final passa no teste e no node.
-- 24/11/2026 00:39 BRT — L4 (parcial): `gnodev local realms/lotbook` carregou o pacote após corrigir o import. Gnoweb local `/r/dev/lotbook` respondeu HTTP 200; título, texto do catálogo e estado vazio conferidos. Processo encerrado. Sem deploy: faucet ainda depende do captcha manual do Davi.
-- Próximo passo concreto: L4 — Davi obter ugnot pelo faucet Onyx e informar saldo disponível; depois preparar/validar o deploy reproduzível. Nenhuma transmissão executada.
-
-Sem inscrição, aceite de termos, deploy, transmissão, push ou envio. Nenhum processo local deixado em execução.
+- 24/11/2026 00:48 BRT — avanço de produto/documentação: ficha inglesa agora mostra histórico cronológico de lances (UTC, endereço e valor); commits sealed continuam ocultos durante a fase de commit. README convertido para inglês e atualizado com as decisões do sealed-bid. Gnoweb local `/r/dev/lotbook` respondeu HTTP 200. `scripts/dev.sh` passou a usar home gravável em `.tmp/gnodev-home` e filtra campo de chave de teste da saída do node. `OMP_NUM_THREADS=4 ./scripts/test.sh`: 22/22; `git diff --check` limpo.
+- Verificação de pré-condição Onyx: consulta pública de saldo via `gnokey query bank/balances/<endereço> -remote https://rpc.onyx.testnets.gno.land:443` retornou `height: 0` e `data: ""`; não há evidência utilizável de saldo. Nenhuma transação ou deploy executado.
+- L1–L3 concluídas. L4 local validada previamente: gnodev carregou o pacote e gnoweb local respondeu HTTP 200; a parte Onyx continua aguardando faucet/captcha manual.
+- Tentativa/limitação: consulta RPC de saldo não confirmou ugnot (resposta sem altura/dados); por segurança, deploy permanece suspenso.
+- Próximo passo concreto: Davi obter ugnot no faucet oficial de Onyx e confirmar saldo; depois preparar e validar deploy sem expor a chave. Nenhuma inscrição, aceite de termos, transmissão, push ou envio. Nenhum processo local deixado em execução.

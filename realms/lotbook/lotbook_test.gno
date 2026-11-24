@@ -24,6 +24,7 @@ func resetTestState() {
 	lots = make(map[int]*Lot)
 	pending = make(map[address]int64)
 	sealedBids = make(map[int]map[address]*SealedBid)
+	bidHistory = make(map[int][]BidRecord)
 }
 
 func pkgAddr() address {
@@ -94,6 +95,13 @@ func TestBidRules(cur realm, t *testing.T) {
 	}
 	if PendingOf(bidder1) != 100 {
 		t.Fatalf("outbid refund pending: got %d", PendingOf(bidder1))
+	}
+	detail := Render("lot/" + strconv.Itoa(id))
+	if !strings.Contains(detail, "## Bid history") || !strings.Contains(detail, bidder1.String()) || !strings.Contains(detail, "100 ugnot") || !strings.Contains(detail, "110 ugnot") {
+		t.Fatalf("detail missing chronological bid history:\n%s", detail)
+	}
+	if len(bidHistory[id]) != 2 || bidHistory[id][0].Bidder != bidder1 || bidHistory[id][1].Amount != 110 {
+		t.Fatalf("unexpected bid history: %+v", bidHistory[id])
 	}
 }
 

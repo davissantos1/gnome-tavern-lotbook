@@ -1,14 +1,18 @@
 # Lotbook
 
-Casa de leilão em inglês, on-chain, para o hackathon [Gnome Tavern](https://dorahacks.io/hackathon/gnome-tavern) da Gno.land. O nome não usa o prefixo "Gno" (isso desclassifica).
+Lotbook is an on-chain auction house built for the [Gnome Tavern](https://dorahacks.io/hackathon/gnome-tavern) hackathon on Gno.land. It supports English auctions with a reserve and minimum increment, plus sealed-bid auctions using commit-reveal. The project name does not use the disallowed `Gno` prefix.
 
-O realm aceita leilões ingleses com reserva e incremento e leilões sealed-bid com commit-reveal. Todos os depósitos sealed são do mesmo valor publicado, para o envio de fundos não denunciar o lance. O catálogo e a ficha do lote renderizam em Markdown no gnoweb.
+The realm renders a Markdown catalog and lot detail pages in gnoweb. English auction details include the on-chain bid history with UTC time, bidder address, and amount. Sealed bids stay hidden during the commit phase; the page only shows revealed amounts once the reveal phase begins.
 
-No sealed-bid, o comprador chama `SealedBidCommitment(lotID, bidder, amount, salt)` e guarda o salt localmente. Durante a fase de commit, chama `CommitSealedBid` enviando exatamente o depósito fixo do lote. Durante a janela de reveal, chama `RevealSealedBid` com o valor e o salt. A fórmula versionada é SHA-256 de `lotbook-sealed-v1|lotID|endereço|valor|salt`; use um salt aleatório forte e único por lote. Depois da janela, `SettleSealedLot` paga o maior lance revelado, devolve os depósitos dos demais via `Withdraw` e transfere depósitos sem reveal ao vendedor. Empates são decididos pelo menor endereço em ordem lexicográfica.
+## Sealed-bid flow
 
-## Desenvolvimento local (sem faucet)
+Every bidder sends the same published deposit, so the transfer amount does not reveal their bid. The bidder calls `SealedBidCommitment(lotID, bidder, amount, salt)` locally and keeps the salt private. During the commit phase, they call `CommitSealedBid` with the resulting hash and send exactly the lot's fixed deposit. During the reveal window, they call `RevealSealedBid` with the amount and salt.
 
-O toolchain oficial está em `~/.gno/bin` (v1.8.0) e o `GNOROOT` em `~/.gno/src`.
+The versioned commitment is SHA-256 of `lotbook-sealed-v1|lotID|address|amount|salt`. Use a strong, unique random salt for each lot. After the reveal window, `SettleSealedLot` pays the highest revealed bid to the seller, credits revealed non-winners for withdrawal, and transfers unrevealed deposits to the seller. Ties go to the lexicographically smallest address.
+
+## Local development (no faucet)
+
+The official toolchain is installed in `~/.gno/bin` (v1.8.0), with `GNOROOT` at `~/.gno/src`.
 
 ```bash
 source scripts/env.sh
@@ -16,17 +20,17 @@ source scripts/env.sh
 ./scripts/dev.sh   # gnoweb em http://127.0.0.1:8888
 ```
 
-O `gnodev` pré-financia as chaves do keybase local, inclusive `devtest`. Não precisa de faucet para desenvolver nem para os testes.
+`gnodev` pre-funds its local development accounts, including `devtest`. No faucet is needed for development or tests. `scripts/dev.sh` keeps the local node's writable home under `.tmp/gnodev-home`.
 
-## Testnet Onyx (só na hora do deploy)
+## Onyx testnet (for deployment)
 
-A submissão exige o realm no ar em [Onyx](https://docs.gno.land/resources/gnoland-networks) (`onyx-1`, RPC `https://rpc.onyx.testnets.gno.land:443`). Tokens de teste saem do [faucet oficial](https://faucet.gno.land). Ver `DAVI_ACAO.md`.
+The hackathon requires a live realm on [Onyx](https://docs.gno.land/resources/gnoland-networks) (`onyx-1`, RPC `https://rpc.onyx.testnets.gno.land:443`). Test tokens come from the [official faucet](https://faucet.gno.land); see `DAVI_ACAO.md` for the current deployment prerequisite.
 
-A chave de testnet, se existir, fica em `secrets/` (gitignore, permissão 600). Nunca cole mnemônico ou senha no chat ou no git.
+The testnet key, if present, is stored under `secrets/` (gitignored, mode 600). Never share the mnemonic or password in chat or commit them to git.
 
-## Documentação
+## Project notes
 
-- [REGRAS_OFICIAIS.md](REGRAS_OFICIAIS.md) — regulamento do hackathon
-- [PLANO.md](PLANO.md) — trilha, ideia e fases
-- [DAVI_ACAO.md](DAVI_ACAO.md) — o que falta o Davi fazer
-- [STATUS_COMP.md](STATUS_COMP.md) — estado atual
+- [REGRAS_OFICIAIS.md](REGRAS_OFICIAIS.md) — hackathon rules
+- [PLANO.md](PLANO.md) — project scope and milestones
+- [DAVI_ACAO.md](DAVI_ACAO.md) — manual prerequisite for the testnet faucet
+- [STATUS_COMP.md](STATUS_COMP.md) — current progress

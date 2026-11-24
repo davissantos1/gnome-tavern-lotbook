@@ -5,4 +5,5 @@ cd "$(dirname "$0")/.."
 # shellcheck disable=SC1091
 source scripts/env.sh
 cd realms/lotbook
-exec gnodev .
+mkdir -p ../../.tmp/gnodev-home
+gnodev -home "$(cd ../.. && pwd)/.tmp/gnodev-home" . 2>&1 | sed -E 's/mnemonic="[^"]+"/mnemonic="[redacted]"/g'

@@ -52,11 +52,20 @@ type SealedBid struct {
 	Amount     int64
 }
 
+// BidRecord is the public history for English bids. Sealed bids are never
+// recorded here because doing so would reveal bidder activity before commit.
+type BidRecord struct {
+	Bidder address
+	Amount int64
+	At     int64
+}
+
 var (
 	nextID     int
 	lots       map[int]*Lot
 	pending    map[address]int64
 	sealedBids map[int]map[address]*SealedBid
+	bidHistory map[int][]BidRecord
 )
 
 func init() {
@@ -64,6 +73,7 @@ func init() {
 	lots = make(map[int]*Lot)
 	pending = make(map[address]int64)
 	sealedBids = make(map[int]map[address]*SealedBid)
+	bidHistory = make(map[int][]BidRecord)
 }
 
 // requireUser checks a previous-realm snapshot. It must not take realm as
@@ -310,6 +320,7 @@ func Bid(cur realm, lotID int) {
 	}
 	lot.HighestBid = sent
 	lot.HighestBidder = caller
+	bidHistory[lotID] = append(bidHistory[lotID], BidRecord{Bidder: caller, Amount: sent, At: now})
 }
 
 // Withdraw pays out accumulated refunds (outbid bids, or an unsold high bid).
@@ -509,6 +520,21 @@ func renderLot(lot *Lot) string {
 		b.WriteString("`")
 	} else {
 		b.WriteString("none yet")
+	}
+	if lot.AuctionType == auctionEnglish {
+		bids := bidHistory[lot.ID]
+		if len(bids) > 0 {
+			b.WriteString("\n\n## Bid history\n\n| Time (UTC) | Bidder | Amount |\n| --- | --- | --- |\n")
+			for _, bid := range bids {
+				b.WriteString("| ")
+				b.WriteString(formatTime(bid.At))
+				b.WriteString(" | `")
+				b.WriteString(bid.Bidder.String())
+				b.WriteString("` | ")
+				b.WriteString(formatUgnot(bid.Amount))
+				b.WriteString(" |\n")
+			}
+		}
 	}
 	b.WriteString("\n\n[Back to catalog](/)\n")
 	return b.String()
