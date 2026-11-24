@@ -453,8 +453,8 @@ func renderCatalog() string {
 		b.WriteString("_No lots yet._\n")
 		return b.String()
 	}
-	b.WriteString("| ID | Title | Status | Reserve | High bid | Ends (UTC) |\n")
-	b.WriteString("| --- | --- | --- | --- | --- | --- |\n")
+	b.WriteString("| ID | Title | Auction | Status | Reserve | High bid | Ends (UTC) |\n")
+	b.WriteString("| --- | --- | --- | --- | --- | --- | --- |\n")
 	for id := 1; id < nextID; id++ {
 		lot := lots[id]
 		if lot == nil {
@@ -466,6 +466,8 @@ func renderCatalog() string {
 		b.WriteString(strconv.Itoa(lot.ID))
 		b.WriteString(") | ")
 		b.WriteString(escapeMarkdownText(lot.Title))
+		b.WriteString(" | ")
+		b.WriteString(lot.AuctionType)
 		b.WriteString(" | ")
 		b.WriteString(lot.Status)
 		b.WriteString(" | ")

@@ -48,7 +48,7 @@ func TestCreateAndRender(cur realm, t *testing.T) {
 		t.Fatalf("unexpected lot: %+v", lot)
 	}
 	page := Render("")
-	if !strings.Contains(page, "Used tractor") || !strings.Contains(page, "open") {
+	if !strings.Contains(page, "| Auction |") || !strings.Contains(page, "english") || !strings.Contains(page, "Used tractor") || !strings.Contains(page, "open") {
 		t.Fatalf("catalog missing lot:\n%s", page)
 	}
 	detail := Render("1")
@@ -460,6 +460,9 @@ func TestSealedBidCommitRevealSlashAndSettle(cur realm, t *testing.T) {
 	}
 	if page := Render(strconv.Itoa(id)); !strings.Contains(page, "Fixed bidder deposit") || !strings.Contains(page, "bid amounts remain hidden") {
 		t.Fatalf("sealed lot page must explain commit phase:\n%s", page)
+	}
+	if page := Render("catalog"); !strings.Contains(page, "| sealed-bid | open |") {
+		t.Fatalf("catalog must identify sealed auction type:\n%s", page)
 	}
 	secret1, secret2 := "private-salt-one", "private-salt-two"
 	hash1 := SealedBidCommitment(id, bidder1, 80, secret1)
