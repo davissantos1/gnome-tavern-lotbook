@@ -1,4 +1,4 @@
-MELHOR_SCORE: nenhum ainda (competição julgada; 24/24 testes locais passando, sem deploy na Onyx)
+MELHOR_SCORE: nenhum ainda (competição julgada; 25/25 testes locais passando, sem deploy na Onyx)
 PROXIMO_PASSO: Davi obter ≥1.005.000 ugnot no faucet; então executar deploy guardado e conferir o Render na Onyx.
 
 # Status — Gnome Tavern / Lotbook
@@ -10,3 +10,4 @@ PROXIMO_PASSO: Davi obter ≥1.005.000 ugnot no faucet; então executar deploy g
 - Tentativa/limitação: consulta RPC de saldo não confirmou ugnot (resposta sem altura/dados); por segurança, deploy permanece suspenso.
 - 24/11/2026 01:29 BRT — L4 avançou sem saldo: criado `scripts/deploy_onyx.sh`, que consulta a RPC, exige saldo informado ≥1.005.000 ugnot, confirmação explícita e deploy no namespace do endereço; senha permanece em stdin, staging só em `.tmp/`. README documenta o procedimento. Validação: `bash -n` e execução segura cancelada pela RPC (`height: 0`, `data: ""`); `OMP_NUM_THREADS=4 ./scripts/test.sh`: 24/24; `git diff --check` limpo. Nenhuma transação transmitida.
 - Próximo passo concreto: Davi obter pelo menos 1.005.000 ugnot no faucet oficial e confirmar saldo; então executar `./scripts/deploy_onyx.sh` e verificar pacote/Render no gnoweb. Nenhuma inscrição, aceite de termos, transmissão, push ou envio. Nenhum processo local deixado em execução.
+- 24/11/2026 01:37 BRT — revisão de UX/segurança do gnoweb: título e descrição fornecidos pelo usuário agora escapam sintaxe Markdown antes da renderização, impedindo forjar colunas, cabeçalhos ou links nas páginas. Novo teste adversarial cobre catálogo e ficha; README atualizado. `gno fmt`, `OMP_NUM_THREADS=4 ./scripts/test.sh`: 25/25; `git diff --check` limpo. Sem deploy ou transmissão.

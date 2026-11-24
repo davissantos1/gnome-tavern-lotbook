@@ -203,6 +203,20 @@ func TestUnknownLotAndRender(cur realm, t *testing.T) {
 	uassert.AbortsWithMessage(t, cur, "lot not found", func() { Bid(cross(cur), 1) })
 }
 
+func TestRenderEscapesUserSuppliedMarkdown(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "Tool | [link](https://example.invalid)", "# forged heading\n| forged | row |", 10, 1, 3600)
+	catalog := Render("")
+	detail := Render(strconv.Itoa(id))
+	if strings.Contains(catalog, "Tool | [link]") || !strings.Contains(catalog, `Tool \| \[link\]\(https://example.invalid\)`) {
+		t.Fatalf("catalog did not escape title markup:\n%s", catalog)
+	}
+	if strings.Contains(detail, "\n# forged heading") || strings.Contains(detail, "\n| forged | row |") || !strings.Contains(detail, `\# forged heading`) {
+		t.Fatalf("detail did not escape description markup:\n%s", detail)
+	}
+}
+
 func TestCreateRejectsInvalidInput(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))

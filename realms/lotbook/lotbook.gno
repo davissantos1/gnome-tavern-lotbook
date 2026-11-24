@@ -407,6 +407,24 @@ func formatTime(ts int64) string {
 	return time.Unix(ts, 0).UTC().Format(time.RFC3339)
 }
 
+// escapeMarkdownText keeps user supplied lot text from changing the structure
+// of gnoweb pages (for example, forging links or adding catalog rows).
+func escapeMarkdownText(value string) string {
+	return strings.NewReplacer(
+		"\\", "\\\\",
+		"`", "\\`",
+		"*", "\\*",
+		"_", "\\_",
+		"[", "\\[",
+		"]", "\\]",
+		"(", "\\(",
+		")", "\\)",
+		"#", "\\#",
+		">", "\\>",
+		"|", "\\|",
+	).Replace(value)
+}
+
 // Render is the gnoweb page: catalog at "/", lot detail at "/1" or "/lot/1".
 func Render(path string) string {
 	path = strings.Trim(path, "/")
@@ -447,7 +465,7 @@ func renderCatalog() string {
 		b.WriteString("](/lot/")
 		b.WriteString(strconv.Itoa(lot.ID))
 		b.WriteString(") | ")
-		b.WriteString(lot.Title)
+		b.WriteString(escapeMarkdownText(lot.Title))
 		b.WriteString(" | ")
 		b.WriteString(lot.Status)
 		b.WriteString(" | ")
@@ -468,10 +486,10 @@ func renderCatalog() string {
 func renderLot(lot *Lot) string {
 	var b strings.Builder
 	b.WriteString("# ")
-	b.WriteString(lot.Title)
+	b.WriteString(escapeMarkdownText(lot.Title))
 	b.WriteString("\n\n")
 	if lot.Description != "" {
-		b.WriteString(lot.Description)
+		b.WriteString(escapeMarkdownText(lot.Description))
 		b.WriteString("\n\n")
 	}
 	b.WriteString("- ID: ")
