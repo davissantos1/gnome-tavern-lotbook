@@ -505,6 +505,9 @@ func TestSealedBidCommitRevealSlashAndSettle(cur realm, t *testing.T) {
 	if GetLot(id).Status != statusSettled {
 		t.Fatalf("expected settled, got %s", GetLot(id).Status)
 	}
+	if page := Render(strconv.Itoa(id)); !strings.Contains(page, "- Phase: complete") {
+		t.Fatalf("settled sealed lot should show a completed phase:\n%s", page)
+	}
 	if PendingOf(bidder1) != 20 {
 		t.Fatalf("winner excess deposit refund: got %d want 20", PendingOf(bidder1))
 	}

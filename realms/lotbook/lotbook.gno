@@ -523,7 +523,9 @@ func renderLot(lot *Lot) string {
 		b.WriteString("\n- Fixed bidder deposit: ")
 		b.WriteString(formatUgnot(lot.Deposit))
 		b.WriteString("\n- Rule: unrevealed deposits are forfeited to the seller; revealed non-winners can withdraw their deposit.")
-		if time.Now().Unix() < lot.CommitEndsAt {
+		if lot.Status != statusOpen {
+			b.WriteString("\n- Phase: complete")
+		} else if time.Now().Unix() < lot.CommitEndsAt {
 			b.WriteString("\n- Phase: commit (bid amounts remain hidden)")
 		} else if time.Now().Unix() < lot.RevealEndsAt {
 			b.WriteString("\n- Phase: reveal")

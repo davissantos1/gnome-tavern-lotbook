@@ -1,4 +1,4 @@
-MELHOR_SCORE: nenhum ainda (competição julgada; 30/30 testes locais passando, sem deploy na Onyx)
+MELHOR_SCORE: nenhum ainda (competição julgada; 31/31 testes locais passando, sem deploy na Onyx)
 PROXIMO_PASSO: Davi obter ≥1.005.000 ugnot no faucet; então executar deploy guardado e conferir o Render na Onyx.
 
 # Status — Gnome Tavern / Lotbook
@@ -20,3 +20,4 @@ PROXIMO_PASSO: Davi obter ≥1.005.000 ugnot no faucet; então executar deploy g
 - 24/11/2026 05:32 BRT — L5/qualidade técnica: testes novos cobrem commit sealed após o prazo, tentativas de reveal com valor/salt inválidos sem consumir a revelação válida e bloqueio de pagamento em settlement repetido. `gno fmt`, `OMP_NUM_THREADS=4 ./scripts/test.sh`: 30/30; `git diff --check` limpo. O teste do commit atrasado e o de settle repetido passaram. Próximo passo: Davi obter ≥1.005.000 ugnot no faucet e confirmar saldo para concluir L4 (deploy e Render Onyx).
 
 - 24/11/2026 — melhoria concreta de UX sealed-bid: a ficha agora muda a mensagem após o fim do commit, mostrando o maior lance revelado ou “no valid reveals yet”; antes a mensagem continuava dizendo que os valores estavam ocultos. README atualizado. `gno fmt`, `OMP_NUM_THREADS=4 ./scripts/test.sh`: 30/30; `git diff --check` limpo. Sem faucet, deploy, assinatura ou transmissão.
+- 24/11/2026 — UX de estado terminal: a ficha sealed agora mostra fase `complete` após liquidação ou cancelamento em vez de sugerir settlement ainda pendente. Regressão de render pós-liquidação incluída; `gno fmt`, `OMP_NUM_THREADS=4 ./scripts/test.sh`: 31/31; `git diff --check` limpo. Nenhuma ação Onyx.
