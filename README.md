@@ -2,7 +2,7 @@
 
 Lotbook is an on-chain auction house built for the [Gnome Tavern](https://dorahacks.io/hackathon/gnome-tavern) hackathon on Gno.land. It supports English auctions with a reserve and minimum increment, plus sealed-bid auctions using commit-reveal. The project name does not use the disallowed `Gno` prefix.
 
-The realm renders a Markdown catalog and lot detail pages in gnoweb. The catalog labels each lot as `english` or `sealed-bid`, so bidders can identify its rules before opening it. English auction details include the on-chain bid history with UTC time, bidder address, and amount. Sealed bids stay hidden during the commit phase; the page only shows revealed amounts once the reveal phase begins.
+The realm renders a Markdown catalog and lot detail pages in gnoweb. The catalog labels each lot as `english` or `sealed-bid`, so bidders can identify its rules before opening it. English auction details include the on-chain bid history with UTC time, bidder address, and amount. Sealed bids stay hidden during the commit phase; the page reports the highest valid reveal once the reveal phase begins, or says no valid reveals have arrived yet.
 
 English bids accept only `ugnot`, so a mistaken multi-denomination transfer cannot leave an unrelated token trapped in the realm. Auction deadline creation and refund credits use checked `int64` arithmetic and abort before values can wrap.
 

@@ -530,7 +530,12 @@ func renderLot(lot *Lot) string {
 		} else {
 			b.WriteString("\n- Phase: settlement")
 		}
-		if time.Now().Unix() >= lot.CommitEndsAt {
+	}
+	b.WriteString("\n- Highest bid: ")
+	if lot.AuctionType == auctionSealed {
+		if time.Now().Unix() < lot.CommitEndsAt {
+			b.WriteString("hidden during commit phase")
+		} else {
 			var shownWinner address
 			var shownBid int64
 			for bidder, entry := range sealedBids[lot.ID] {
@@ -540,17 +545,14 @@ func renderLot(lot *Lot) string {
 				}
 			}
 			if shownBid > 0 {
-				b.WriteString("\n- Highest revealed bid: ")
 				b.WriteString(formatUgnot(shownBid))
-				b.WriteString(" by `")
+				b.WriteString(" (highest revealed) by `")
 				b.WriteString(shownWinner.String())
 				b.WriteString("`")
+			} else {
+				b.WriteString("no valid reveals yet")
 			}
 		}
-	}
-	b.WriteString("\n- Highest bid: ")
-	if lot.AuctionType == auctionSealed {
-		b.WriteString("hidden during commit phase")
 	} else if lot.HighestBid > 0 {
 		b.WriteString(formatUgnot(lot.HighestBid))
 		b.WriteString(" by `")

@@ -484,10 +484,13 @@ func TestSealedBidCommitRevealSlashAndSettle(cur realm, t *testing.T) {
 	CommitSealedBid(cross(cur), id, hash3)
 	uassert.AbortsWithMessage(t, cur, "commit phase still open", func() { RevealSealedBid(cross(cur), id, 70, secret2) })
 	lots[id].CommitEndsAt = time.Now().Unix() - 1
+	if page := Render(strconv.Itoa(id)); !strings.Contains(page, "no valid reveals yet") || strings.Contains(page, "hidden during commit phase") {
+		t.Fatalf("sealed lot page must update after commit phase, before reveals:\n%s", page)
+	}
 	testing.SetRealm(testing.NewUserRealm(bidder1))
 	uassert.AbortsWithMessage(t, cur, "commitment mismatch", func() { RevealSealedBid(cross(cur), id, 80, "wrong-salt") })
 	RevealSealedBid(cross(cur), id, 80, secret1)
-	if page := Render(strconv.Itoa(id)); !strings.Contains(page, "Highest revealed bid: 80 ugnot") {
+	if page := Render(strconv.Itoa(id)); !strings.Contains(page, "80 ugnot (highest revealed) by `"+bidder1.String()+"`") {
 		t.Fatalf("sealed lot page missing revealed high bid:\n%s", page)
 	}
 	testing.SetRealm(testing.NewUserRealm(bidder2))
