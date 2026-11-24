@@ -533,6 +533,64 @@ func TestSealedBidRejectsBadDepositAndCommitment(cur realm, t *testing.T) {
 	uassert.AbortsWithMessage(t, cur, "invalid sealed auction parameters", func() { CreateSealedLot(cross(cur), "bad", "", 30, 20, 1, 1) })
 }
 
+func TestSealedBidRejectsLateCommitAndInvalidRevealWithoutConsumingReveal(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateSealedLot(cross(cur), "Sealed boundaries", "", 10, 20, 60, 60)
+	hash := SealedBidCommitment(id, bidder1, 15, "boundary-salt")
+
+	// A commit at or after the deadline cannot enter the sealed auction.
+	lots[id].CommitEndsAt = time.Now().Unix() - 1
+	testing.SetRealm(testing.NewUserRealm(bidder2))
+	testing.SetOriginSend(ugnotCoins(20))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(20))
+	uassert.AbortsWithMessage(t, cur, "commit phase ended", func() { CommitSealedBid(cross(cur), id, hash) })
+	if sealedBids[id][bidder2] != nil {
+		t.Fatal("late commit was recorded")
+	}
+
+	// A valid commitment is retained after a bad amount or salt is attempted.
+	lots[id].CommitEndsAt = time.Now().Unix() + 60
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(20))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(20))
+	CommitSealedBid(cross(cur), id, hash)
+	lots[id].CommitEndsAt = time.Now().Unix() - 2
+	uassert.AbortsWithMessage(t, cur, "invalid revealed bid amount", func() { RevealSealedBid(cross(cur), id, 21, "boundary-salt") })
+	uassert.AbortsWithMessage(t, cur, "commitment mismatch", func() { RevealSealedBid(cross(cur), id, 15, "wrong-salt") })
+	if sealedBids[id][bidder1].Revealed {
+		t.Fatal("invalid reveal consumed the commitment")
+	}
+	RevealSealedBid(cross(cur), id, 15, "boundary-salt")
+	if !sealedBids[id][bidder1].Revealed || sealedBids[id][bidder1].Amount != 15 {
+		t.Fatal("valid reveal was not accepted after rejected attempts")
+	}
+}
+
+func TestSealedSettlementCannotPayTwice(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateSealedLot(cross(cur), "Settle once", "", 10, 20, 60, 60)
+	secret := "single-settlement-salt"
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(20))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(20))
+	CommitSealedBid(cross(cur), id, SealedBidCommitment(id, bidder1, 15, secret))
+	lots[id].CommitEndsAt = time.Now().Unix() - 2
+	RevealSealedBid(cross(cur), id, 15, secret)
+	lots[id].RevealEndsAt = time.Now().Unix() - 1
+
+	testing.SetRealm(testing.NewUserRealm(seller))
+	SettleSealedLot(cross(cur), id)
+	if got := banker.NewBanker(banker.BankerTypeRealmSend, cur).GetCoins(seller).AmountOf(ugnot); got != 15 {
+		t.Fatalf("first settlement paid %d, want 15", got)
+	}
+	uassert.AbortsWithMessage(t, cur, "lot not open", func() { SettleSealedLot(cross(cur), id) })
+	if got := banker.NewBanker(banker.BankerTypeRealmSend, cur).GetCoins(seller).AmountOf(ugnot); got != 15 {
+		t.Fatalf("repeat settlement changed seller proceeds: %d", got)
+	}
+}
+
 func TestSealedBidTieBreakIsDeterministic(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
