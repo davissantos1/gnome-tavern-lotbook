@@ -15,6 +15,7 @@ User-supplied lot titles and descriptions are escaped before Markdown rendering.
 - **Deadlines use chain time.** English lots use `EndsAt`; sealed lots have separate commit and reveal deadlines. English bids in the final 120 seconds extend the deadline by 120 seconds. Settlement is permissionless after the relevant deadline.
 - **Pages are read-only views.** `Render` exposes the catalog, lot state, English bid history, and sealed phase. The commit phase deliberately omits bidder activity and bid values. Transactions are invoked separately through Gno tooling or a compatible wallet.
 - **State and failure behavior are explicit.** Lot status prevents repeat settlement/cancellation; refunds are zeroed before sending; integer additions are checked; incoming English bids and sealed deposits require exact `ugnot` transfers. A failed transaction reverts its state changes.
+- **Auction operations are type-specific.** English `Settle` and `Cancel` reject sealed-bid lots. This preserves the sealed reveal window and prevents a seller or caller from closing a lot while bidder deposits are escrowed.
 
 These choices keep the realm small and make the escrow and privacy rules visible in both tests and the gnoweb page. They also define the current product boundary: Lotbook auctions ugnot only and does not custody physical goods or arbitrate delivery disputes.
 

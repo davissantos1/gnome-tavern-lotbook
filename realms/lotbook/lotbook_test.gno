@@ -582,6 +582,35 @@ func TestSealedBidRejectsBadDepositAndCommitment(cur realm, t *testing.T) {
 	})
 }
 
+func TestEnglishOnlyOperationsCannotStrandSealedDeposits(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateSealedLot(cross(cur), "Protected sealed lot", "", 10, 20, 60, 60)
+	secret := "protected-settlement-salt"
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(20))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(20))
+	CommitSealedBid(cross(cur), id, SealedBidCommitment(id, bidder1, 15, secret))
+
+	// The legacy English settlement path must not close the lot when commit
+	// ends; bidders still need the full reveal window to recover their deposit.
+	lots[id].CommitEndsAt = time.Now().Unix() - 1
+	lots[id].EndsAt = lots[id].CommitEndsAt
+	testing.SetRealm(testing.NewUserRealm(seller))
+	uassert.AbortsWithMessage(t, cur, "use sealed settlement for sealed-bid lots", func() {
+		Settle(cross(cur), id)
+	})
+	uassert.AbortsWithMessage(t, cur, "sealed-bid lots cannot be cancelled", func() {
+		Cancel(cross(cur), id)
+	})
+	if GetLot(id).Status != statusOpen || sealedBids[id][bidder1] == nil {
+		t.Fatal("rejected English-only operation changed sealed auction state")
+	}
+	if got := banker.NewReadonlyBanker().GetCoins(pkgAddr()).AmountOf(ugnot); got != 20 {
+		t.Fatalf("sealed deposit moved after rejected operation: %d", got)
+	}
+}
+
 func TestSealedBidCapsParticipants(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))

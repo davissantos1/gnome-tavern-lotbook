@@ -372,6 +372,9 @@ func Settle(cur realm, lotID int) {
 	prev := cur.Previous()
 	_ = requireUser(prev.IsUserCall(), prev.Address())
 	lot := getLot(lotID)
+	if lot.AuctionType != auctionEnglish {
+		panic("use sealed settlement for sealed-bid lots")
+	}
 	if lot.Status != statusOpen {
 		panic("lot not open")
 	}
@@ -395,6 +398,9 @@ func Cancel(cur realm, lotID int) {
 	prev := cur.Previous()
 	caller := requireUser(prev.IsUserCall(), prev.Address())
 	lot := getLot(lotID)
+	if lot.AuctionType != auctionEnglish {
+		panic("sealed-bid lots cannot be cancelled")
+	}
 	if lot.Status != statusOpen {
 		panic("lot not open")
 	}
