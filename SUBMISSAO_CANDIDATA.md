@@ -25,7 +25,7 @@ Do not present gnodev as the live deployment. If the Onyx deploy or the required
 ## Readiness and score
 
 - Candidate file: not applicable yet; this document is preparation, not a deployable submission package.
-- Local metric: 33/33 realm tests passing (24/11/2026, Gno v1.8.0, `OMP_NUM_THREADS=4 GOMAXPROCS=4`); this is engineering evidence, not a DoraHacks score or a leaderboard proxy. The suite includes boundary checks for 64 sealed commitments and 128 English bids. GAS printed by the 128-call test is cumulative harness work, not a single-transaction estimate.
+- Local metric: 34/34 realm tests passing (24/11/2026, Gno v1.8.0, `OMP_NUM_THREADS=4 GOMAXPROCS=4`); this is engineering evidence, not a DoraHacks score or a leaderboard proxy. The suite includes boundary checks for 64 sealed commitments and 128 English bids, plus regressions that prevent English-only settlement/cancellation from closing sealed lots or trapping deposits. GAS printed by the 128-call test is cumulative harness work, not a single-transaction estimate.
 - Live testnet verification: pending confirmed faucet balance and guarded deployment.
 - Prior candidate score: none; judged competition with no numeric local score.
 - Reproduce local check: `OMP_NUM_THREADS=4 ./scripts/test.sh` from the repository root.
