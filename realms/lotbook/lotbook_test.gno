@@ -420,6 +420,33 @@ func TestBidDoesNotExtendOutsideAntiSnipeWindow(cur realm, t *testing.T) {
 	}
 }
 
+func TestEnglishAuctionCapsRenderedBidHistory(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "Bounded history", "", 1, 1, 3600)
+	for i := 1; i <= maxEnglishBids; i++ {
+		testing.SetRealm(testing.NewUserRealm(bidder1))
+		amount := int64(i)
+		testing.SetOriginSend(ugnotCoins(amount))
+		testing.IssueCoins(pkgAddr(), ugnotCoins(amount))
+		Bid(cross(cur), id)
+	}
+	if len(bidHistory[id]) != maxEnglishBids {
+		t.Fatalf("history length: got %d want %d", len(bidHistory[id]), maxEnglishBids)
+	}
+	testing.SetRealm(testing.NewUserRealm(bidder2))
+	testing.SetOriginSend(ugnotCoins(maxEnglishBids + 1))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(maxEnglishBids+1))
+	uassert.AbortsWithMessage(t, cur, "auction bid limit reached", func() { Bid(cross(cur), id) })
+	if got := GetLot(id).HighestBid; got != maxEnglishBids {
+		t.Fatalf("rejected bid changed high bid: got %d", got)
+	}
+	page := Render(strconv.Itoa(id))
+	if !strings.Contains(page, "- Maximum bids: 128") {
+		t.Fatalf("lot page omits English bid limit:\n%s", page)
+	}
+}
+
 func TestWithdrawAggregatesOutbidRefundsAcrossLots(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))

@@ -22,6 +22,10 @@ const antiSnipeExtensionSec int64 = 120
 // auction cannot grow into an unbounded settlement transaction.
 const maxSealedBidders = 64
 
+// English bid history is rendered in full; cap it to bound stored state growth
+// and the work required to render a lot page.
+const maxEnglishBids = 128
+
 const (
 	statusOpen      = "open"
 	statusSettled   = "settled"
@@ -324,6 +328,9 @@ func Bid(cur realm, lotID int) {
 	if sent <= 0 {
 		panic("bid must send ugnot")
 	}
+	if len(bidHistory[lotID]) >= maxEnglishBids {
+		panic("auction bid limit reached")
+	}
 	minBid := lot.Reserve
 	if lot.HighestBid > 0 {
 		minBid = lot.HighestBid + lot.Increment
@@ -520,6 +527,10 @@ func renderLot(lot *Lot) string {
 	b.WriteString(formatUgnot(lot.Reserve))
 	b.WriteString("\n- Increment: ")
 	b.WriteString(formatUgnot(lot.Increment))
+	if lot.AuctionType == auctionEnglish {
+		b.WriteString("\n- Maximum bids: ")
+		b.WriteString(strconv.Itoa(maxEnglishBids))
+	}
 	b.WriteString("\n- Ends: ")
 	b.WriteString(formatTime(lot.EndsAt))
 	if lot.AuctionType == auctionSealed {
