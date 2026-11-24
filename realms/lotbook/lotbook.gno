@@ -117,6 +117,11 @@ func CreateLot(cur realm, title, description string, reserve, increment, duratio
 	if reserve < 0 || increment <= 0 || durationSec <= 0 {
 		panic("invalid auction parameters")
 	}
+	now := time.Now().Unix()
+	maxInt64 := int64(^uint64(0) >> 1)
+	if durationSec > maxInt64-now {
+		panic("auction duration overflow")
+	}
 	id := nextID
 	nextID++
 	lots[id] = &Lot{
@@ -126,7 +131,7 @@ func CreateLot(cur realm, title, description string, reserve, increment, duratio
 		Description: strings.TrimSpace(description),
 		Reserve:     reserve,
 		Increment:   increment,
-		EndsAt:      time.Now().Unix() + durationSec,
+		EndsAt:      now + durationSec,
 		Status:      statusOpen,
 		AuctionType: auctionEnglish,
 	}
@@ -411,6 +416,8 @@ func formatTime(ts int64) string {
 // of gnoweb pages (for example, forging links or adding catalog rows).
 func escapeMarkdownText(value string) string {
 	return strings.NewReplacer(
+		"\r", " ",
+		"\n", " ",
 		"\\", "\\\\",
 		"`", "\\`",
 		"*", "\\*",

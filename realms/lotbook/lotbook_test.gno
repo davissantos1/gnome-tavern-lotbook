@@ -212,7 +212,7 @@ func TestRenderEscapesUserSuppliedMarkdown(cur realm, t *testing.T) {
 	if strings.Contains(catalog, "Tool | [link]") || !strings.Contains(catalog, `Tool \| \[link\]\(https://example.invalid\)`) {
 		t.Fatalf("catalog did not escape title markup:\n%s", catalog)
 	}
-	if strings.Contains(detail, "\n# forged heading") || strings.Contains(detail, "\n| forged | row |") || !strings.Contains(detail, `\# forged heading`) {
+	if strings.Contains(detail, "\n# forged heading") || strings.Contains(detail, "\n| forged | row |") || !strings.Contains(detail, `\# forged heading \| forged \| row \|`) {
 		t.Fatalf("detail did not escape description markup:\n%s", detail)
 	}
 }
@@ -224,6 +224,7 @@ func TestCreateRejectsInvalidInput(cur realm, t *testing.T) {
 	uassert.AbortsWithMessage(t, cur, "invalid auction parameters", func() { CreateLot(cross(cur), "x", "", -1, 1, 1) })
 	uassert.AbortsWithMessage(t, cur, "invalid auction parameters", func() { CreateLot(cross(cur), "x", "", 0, 0, 1) })
 	uassert.AbortsWithMessage(t, cur, "invalid auction parameters", func() { CreateLot(cross(cur), "x", "", 0, 1, 0) })
+	uassert.AbortsWithMessage(t, cur, "auction duration overflow", func() { CreateLot(cross(cur), "x", "", 0, 1, int64(^uint64(0)>>1)) })
 }
 
 func TestBidRejectsMissingFunds(cur realm, t *testing.T) {
