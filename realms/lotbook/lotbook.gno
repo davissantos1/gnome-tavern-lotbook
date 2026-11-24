@@ -112,6 +112,9 @@ func Bid(cur realm, lotID int) {
 	minBid := lot.Reserve
 	if lot.HighestBid > 0 {
 		minBid = lot.HighestBid + lot.Increment
+		if minBid <= lot.HighestBid {
+			panic("bid increment overflow")
+		}
 	}
 	if sent < minBid {
 		panic("bid too low")

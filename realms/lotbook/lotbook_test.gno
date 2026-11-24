@@ -190,3 +190,144 @@ func TestUnknownLotAndRender(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(bidder1))
 	uassert.AbortsWithMessage(t, cur, "lot not found", func() { Bid(cross(cur), 1) })
 }
+
+func TestCreateRejectsInvalidInput(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	uassert.AbortsWithMessage(t, cur, "title required", func() { CreateLot(cross(cur), "  ", "", 0, 1, 1) })
+	uassert.AbortsWithMessage(t, cur, "invalid auction parameters", func() { CreateLot(cross(cur), "x", "", -1, 1, 1) })
+	uassert.AbortsWithMessage(t, cur, "invalid auction parameters", func() { CreateLot(cross(cur), "x", "", 0, 0, 1) })
+	uassert.AbortsWithMessage(t, cur, "invalid auction parameters", func() { CreateLot(cross(cur), "x", "", 0, 1, 0) })
+}
+
+func TestBidRejectsMissingFunds(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "No funds", "", 10, 1, 3600)
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(0))
+	uassert.AbortsWithMessage(t, cur, "bid must send ugnot", func() { Bid(cross(cur), id) })
+}
+
+func TestBidRejectsAfterEnd(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "Expired", "", 10, 1, 3600)
+	lots[id].EndsAt = time.Now().Unix() - 1
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(10))
+	uassert.AbortsWithMessage(t, cur, "auction ended", func() { Bid(cross(cur), id) })
+}
+
+func TestWithdrawRejectsZeroAndRepeat(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	uassert.AbortsWithMessage(t, cur, "nothing to withdraw", func() { Withdraw(cross(cur)) })
+}
+
+func TestOutbidRefundIsWithdrawnOnlyOnce(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "One refund", "", 10, 1, 3600)
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(10))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(10))
+	Bid(cross(cur), id)
+	testing.SetRealm(testing.NewUserRealm(bidder2))
+	testing.SetOriginSend(ugnotCoins(11))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(11))
+	Bid(cross(cur), id)
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	Withdraw(cross(cur))
+	uassert.AbortsWithMessage(t, cur, "nothing to withdraw", func() { Withdraw(cross(cur)) })
+	if PendingOf(bidder1) != 0 {
+		t.Fatalf("withdraw replay left pending funds: %d", PendingOf(bidder1))
+	}
+}
+
+func TestSettleUnsoldRefundCannotBeClaimedTwice(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "Unsold refund", "", 10, 1, 3600)
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(10))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(10))
+	Bid(cross(cur), id)
+	lots[id].Reserve = 100
+	lots[id].EndsAt = time.Now().Unix() - 1
+	testing.SetRealm(testing.NewUserRealm(seller))
+	Settle(cross(cur), id)
+	if PendingOf(bidder1) != 10 {
+		t.Fatalf("expected one pending refund, got %d", PendingOf(bidder1))
+	}
+	uassert.AbortsWithMessage(t, cur, "lot not open", func() { Settle(cross(cur), id) })
+	if PendingOf(bidder1) != 10 {
+		t.Fatalf("repeat settle changed pending refund: %d", PendingOf(bidder1))
+	}
+}
+
+func TestCancelRejectsRepeat(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "Cancel once", "", 10, 1, 3600)
+	Cancel(cross(cur), id)
+	uassert.AbortsWithMessage(t, cur, "lot not open", func() { Cancel(cross(cur), id) })
+}
+
+func TestSettleClosesExpiredLotWithoutBids(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "User call", "", 10, 1, 3600)
+	lots[id].EndsAt = time.Now().Unix() - 1
+	testing.SetRealm(testing.NewUserRealm(seller))
+	Settle(cross(cur), id)
+	if GetLot(id).Status != statusUnsold {
+		t.Fatalf("expected unsold")
+	}
+}
+
+func TestBidRejectsIncrementOverflow(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "Overflow guard", "", 1, 1, 3600)
+	lots[id].HighestBid = 9223372036854775807
+	lots[id].HighestBidder = bidder1
+	testing.SetRealm(testing.NewUserRealm(bidder2))
+	testing.SetOriginSend(ugnotCoins(1))
+	uassert.AbortsWithMessage(t, cur, "bid increment overflow", func() { Bid(cross(cur), id) })
+}
+
+func TestBidAndWithdrawDoNotCrossLotBalances(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id1 := CreateLot(cross(cur), "First", "", 10, 1, 3600)
+	id2 := CreateLot(cross(cur), "Second", "", 20, 1, 3600)
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(10))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(10))
+	Bid(cross(cur), id1)
+	testing.SetRealm(testing.NewUserRealm(bidder2))
+	testing.SetOriginSend(ugnotCoins(20))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(20))
+	Bid(cross(cur), id2)
+	testing.SetRealm(testing.NewUserRealm(bidder2))
+	testing.SetOriginSend(ugnotCoins(11))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(11))
+	Bid(cross(cur), id1)
+	if PendingOf(bidder1) != 10 || PendingOf(bidder2) != 0 {
+		t.Fatalf("unexpected isolated balances: bidder1=%d bidder2=%d", PendingOf(bidder1), PendingOf(bidder2))
+	}
+}
+
+func TestGetLotReturnsSnapshot(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "Snapshot", "original", 10, 1, 3600)
+	snapshot := GetLot(id)
+	snapshot.Title = "mutated outside"
+	snapshot.Reserve = 0
+	actual := GetLot(id)
+	if actual.Title != "Snapshot" || actual.Reserve != 10 {
+		t.Fatalf("GetLot exposed mutable state: %+v", actual)
+	}
+}
