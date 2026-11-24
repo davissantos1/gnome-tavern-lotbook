@@ -1,4 +1,4 @@
-MELHOR_SCORE: nenhum ainda (competição julgada; 27/27 testes locais passando, sem deploy na Onyx)
+MELHOR_SCORE: nenhum ainda (competição julgada; 28/28 testes locais passando, sem deploy na Onyx)
 PROXIMO_PASSO: Davi obter ≥1.005.000 ugnot no faucet; então executar deploy guardado e conferir o Render na Onyx.
 
 # Status — Gnome Tavern / Lotbook
@@ -16,3 +16,4 @@ PROXIMO_PASSO: Davi obter ≥1.005.000 ugnot no faucet; então executar deploy g
 - 24/11/2026 02:55 BRT — melhoria de UX no catálogo: cada linha agora identifica `english` ou `sealed-bid`; testes cobrem os dois formatos. README atualizado. `gno fmt`, `OMP_NUM_THREADS=4 ./scripts/test.sh`: 25/25; `git diff --check` limpo. Sem deploy/transmissão. Próximo passo: Davi obter ≥1.005.000 ugnot e confirmar saldo; então deploy guardado e conferir Render na Onyx.
 - 24/11/2026 — endurecimento do Render: CR/LF em título ou descrição agora vira espaço antes da renderização Markdown, fechando injeção de novas linhas/linhas de tabela; teste adversarial ampliado. README atualizado. `OMP_NUM_THREADS=4 ./scripts/test.sh`: 26/26; `git diff --check` limpo. Sem deploy/transmissão. Próximo passo segue sendo saldo confirmado no faucet para executar deploy guardado e conferir Render Onyx.
 - 24/11/2026 — segurança adicional: `CreateLot` agora rejeita durações que causariam overflow no timestamp final; teste cobre o limite de `int64`. README atualizado. `gno fmt`, `OMP_NUM_THREADS=4 ./scripts/test.sh`: 27/27; `git diff --check` limpo. Sem deploy/transmissão. Próximo passo: saldo confirmado no faucet para deploy guardado e validação do Render Onyx.
+- 24/11/2026 05:00 BRT — L5/qualidade técnica: adicionada regressão para empate em sealed-bid, verificando que vence o menor endereço lexicográfico e que vencedor, perdedor e vendedor recebem os valores corretos. Revisão estática adicional não encontrou divergência no escrow. `gno fmt`, `OMP_NUM_THREADS=4 ./scripts/test.sh`: 28/28; `git diff --check` limpo. Tentativa sem avanço: deploy Onyx continua bloqueado por saldo não confirmado no faucet. Próximo passo: Davi obter ≥1.005.000 ugnot e confirmar saldo para deploy guardado e validação do Render.

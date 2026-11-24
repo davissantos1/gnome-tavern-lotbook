@@ -9,3 +9,4 @@
 - 24/11/2026: UX do catálogo identifica o tipo de leilão (`english`/`sealed-bid`) antes de abrir o lote; testes para ambos os formatos. Suíte: 25/25.
 - 24/11/2026: Render Markdown endurecido contra quebra de linha maliciosa em título/descrição; CR/LF achatados e teste adversarial incluído. Suíte: 26/26.
 - 24/11/2026: `CreateLot` rejeita duração que faria overflow no prazo final; teste cobre limite de `int64`. Suíte: 27/27.
+- 24/11/2026: teste adversarial para empate no sealed-bid confirma vencedor pelo menor endereço lexicográfico e valida reembolso/pagamento do desempate. Suíte: 28/28.

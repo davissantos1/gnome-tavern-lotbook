@@ -532,3 +532,41 @@ func TestSealedBidRejectsBadDepositAndCommitment(cur realm, t *testing.T) {
 	uassert.AbortsWithMessage(t, cur, "must send exact deposit", func() { CommitSealedBid(cross(cur), id, SealedBidCommitment(id, bidder1, 10, "salt")) })
 	uassert.AbortsWithMessage(t, cur, "invalid sealed auction parameters", func() { CreateSealedLot(cross(cur), "bad", "", 30, 20, 1, 1) })
 }
+
+func TestSealedBidTieBreakIsDeterministic(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateSealedLot(cross(cur), "Tied sealed lot", "", 10, 20, 60, 60)
+	amount := int64(15)
+	secret1, secret2 := "tie-salt-one", "tie-salt-two"
+
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(20))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(20))
+	CommitSealedBid(cross(cur), id, SealedBidCommitment(id, bidder1, amount, secret1))
+	testing.SetRealm(testing.NewUserRealm(bidder2))
+	testing.SetOriginSend(ugnotCoins(20))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(20))
+	CommitSealedBid(cross(cur), id, SealedBidCommitment(id, bidder2, amount, secret2))
+
+	lots[id].CommitEndsAt = time.Now().Unix() - 1
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	RevealSealedBid(cross(cur), id, amount, secret1)
+	testing.SetRealm(testing.NewUserRealm(bidder2))
+	RevealSealedBid(cross(cur), id, amount, secret2)
+	lots[id].RevealEndsAt = time.Now().Unix() - 1
+	testing.SetRealm(testing.NewUserRealm(seller))
+	SettleSealedLot(cross(cur), id)
+
+	winner := bidder1
+	loser := bidder2
+	if bidder2.String() < bidder1.String() {
+		winner, loser = bidder2, bidder1
+	}
+	if PendingOf(winner) != 5 || PendingOf(loser) != 20 {
+		t.Fatalf("tie winner/refund mismatch: winner %s has %d, loser %s has %d", winner, PendingOf(winner), loser, PendingOf(loser))
+	}
+	if got := banker.NewBanker(banker.BankerTypeRealmSend, cur).GetCoins(seller).AmountOf(ugnot); got != amount {
+		t.Fatalf("seller proceeds on tie: got %d want %d", got, amount)
+	}
+}
