@@ -8,6 +8,16 @@ English bids accept only `ugnot`, so a mistaken multi-denomination transfer cann
 
 User-supplied lot titles and descriptions are escaped before Markdown rendering, preventing text from forging catalog columns, headings, or links in gnoweb.
 
+## Design decisions
+
+- **Refunds are pull-based.** Outbid bidders receive a credit and call `Withdraw` when ready. This keeps a new bid from making external payment calls and lets one withdrawal collect credits from multiple lots.
+- **The sealed deposit is fixed and public.** Each bidder escrows the same amount, while the bid and salt stay off-chain until reveal. A valid revealed bid cannot exceed the deposit; revealed non-winners recover the full deposit, the winner's bid is paid to the seller, and the winner recovers the difference. A missing reveal forfeits the deposit.
+- **Deadlines use chain time.** English lots use `EndsAt`; sealed lots have separate commit and reveal deadlines. English bids in the final 120 seconds extend the deadline by 120 seconds. Settlement is permissionless after the relevant deadline.
+- **Pages are read-only views.** `Render` exposes the catalog, lot state, English bid history, and sealed phase. The commit phase deliberately omits bidder activity and bid values. Transactions are invoked separately through Gno tooling or a compatible wallet.
+- **State and failure behavior are explicit.** Lot status prevents repeat settlement/cancellation; refunds are zeroed before sending; integer additions are checked; incoming English bids and sealed deposits require exact `ugnot` transfers. A failed transaction reverts its state changes.
+
+These choices keep the realm small and make the escrow and privacy rules visible in both tests and the gnoweb page. They also define the current product boundary: Lotbook auctions ugnot only and does not custody physical goods or arbitrate delivery disputes.
+
 ## Sealed-bid flow
 
 Every bidder sends the same published deposit, so the transfer amount does not reveal their bid. The bidder calls `SealedBidCommitment(lotID, bidder, amount, salt)` locally and keeps the salt private. During the commit phase, they call `CommitSealedBid` with the resulting hash and send exactly the lot's fixed deposit. During the reveal window, they call `RevealSealedBid` with the amount and salt.
