@@ -532,6 +532,23 @@ func renderLot(lot *Lot) string {
 		} else {
 			b.WriteString("\n- Phase: settlement")
 		}
+		if time.Now().Unix() >= lot.RevealEndsAt {
+			var committedCount int
+			var revealedCount int
+			for _, entry := range sealedBids[lot.ID] {
+				committedCount++
+				if entry.Revealed {
+					revealedCount++
+				}
+			}
+			b.WriteString("\n\n## Seller summary")
+			b.WriteString("\n- Commitments: ")
+			b.WriteString(strconv.Itoa(committedCount))
+			b.WriteString("\n- Revealed bids: ")
+			b.WriteString(strconv.Itoa(revealedCount))
+			b.WriteString("\n- Forfeited deposits: ")
+			b.WriteString(strconv.Itoa(committedCount - revealedCount))
+		}
 	}
 	b.WriteString("\n- Highest bid: ")
 	if lot.AuctionType == auctionSealed {

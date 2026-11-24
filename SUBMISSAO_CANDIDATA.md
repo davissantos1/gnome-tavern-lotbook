@@ -25,7 +25,7 @@ Do not present gnodev as the live deployment. If the Onyx deploy or the required
 ## Readiness and score
 
 - Candidate file: not applicable yet; this document is preparation, not a deployable submission package.
-- Local metric: 25/25 realm tests passing (latest result recorded 24/11/2026); this is engineering evidence, not a DoraHacks score or a leaderboard proxy.
+- Local metric: 31/31 realm tests passing (latest result recorded 24/11/2026); this is engineering evidence, not a DoraHacks score or a leaderboard proxy.
 - Live testnet verification: pending confirmed faucet balance and guarded deployment.
 - Prior candidate score: none; judged competition with no numeric local score.
 - Reproduce local check: `OMP_NUM_THREADS=4 ./scripts/test.sh` from the repository root.

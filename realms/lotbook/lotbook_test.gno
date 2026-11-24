@@ -493,6 +493,9 @@ func TestSealedBidCommitRevealSlashAndSettle(cur realm, t *testing.T) {
 	if page := Render(strconv.Itoa(id)); !strings.Contains(page, "80 ugnot (highest revealed) by `"+bidder1.String()+"`") {
 		t.Fatalf("sealed lot page missing revealed high bid:\n%s", page)
 	}
+	if page := Render(strconv.Itoa(id)); strings.Contains(page, "Seller summary") {
+		t.Fatalf("seller summary must wait until the reveal deadline:\n%s", page)
+	}
 	testing.SetRealm(testing.NewUserRealm(bidder2))
 	RevealSealedBid(cross(cur), id, 70, secret2)
 	uassert.AbortsWithMessage(t, cur, "already revealed", func() { RevealSealedBid(cross(cur), id, 80, secret1) })
@@ -500,6 +503,9 @@ func TestSealedBidCommitRevealSlashAndSettle(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(seller))
 	uassert.AbortsWithMessage(t, cur, "reveal phase still open", func() { SettleSealedLot(cross(cur), id) })
 	lots[id].RevealEndsAt = time.Now().Unix() - 1
+	if page := Render(strconv.Itoa(id)); !strings.Contains(page, "## Seller summary") || !strings.Contains(page, "- Commitments: 3") || !strings.Contains(page, "- Revealed bids: 2") || !strings.Contains(page, "- Forfeited deposits: 1") {
+		t.Fatalf("seller summary should count reveals and forfeits after the deadline:\n%s", page)
+	}
 	// Bidder 3 deliberately never reveals; that fixed deposit is slashed to seller.
 	SettleSealedLot(cross(cur), id)
 	if GetLot(id).Status != statusSettled {
