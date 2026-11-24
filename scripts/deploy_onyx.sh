@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Deploy Lotbook to Onyx after the wallet has been funded through the faucet.
+# This script will broadcast one addpkg transaction only after balance checks
+# and an explicit confirmation. It never prints or writes wallet secrets.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# shellcheck disable=SC1091
+source scripts/env.sh
+
+readonly CHAIN_ID="onyx-1"
+readonly RPC="https://rpc.onyx.testnets.gno.land:443"
+readonly KEY_HOME="$(pwd)/secrets/gnokey"
+readonly KEY_NAME="lotbook-onyx"
+readonly ADDR_FILE="secrets/address"
+readonly PASS_FILE="secrets/keypass"
+readonly SRC_DIR="$(pwd)/realms/lotbook"
+readonly REQUIRED_UGNOT=1005000 # 5000 transaction fee + up to 1,000,000 storage deposit
+
+for file in "$ADDR_FILE" "$PASS_FILE"; do
+  if [[ ! -f "$file" ]]; then
+    echo "arquivo local ausente: $file" >&2
+    exit 1
+  fi
+done
+if [[ ! -d "$KEY_HOME" || ! -f "$SRC_DIR/lotbook.gno" ]]; then
+  echo "keybase local ou pacote Lotbook ausente" >&2
+  exit 1
+fi
+for secret_path in secrets/gnokey secrets/keypass secrets/address; do
+  if ! git check-ignore -q "$secret_path"; then
+    echo "bloqueado: confira o .gitignore para secrets/ antes do deploy" >&2
+    exit 1
+  fi
+done
+
+address="$(tr -d '[:space:]' < "$ADDR_FILE")"
+if [[ ! "$address" =~ ^g1[0-9a-z]+$ ]]; then
+  echo "endereço público inválido em secrets/address" >&2
+  exit 1
+fi
+pkgpath="gno.land/r/${address}/lotbook"
+
+echo "Consultando o saldo público de $address na Onyx..."
+balance_result="$(gnokey query "bank/balances/$address" -remote "$RPC" 2>&1)" || {
+  echo "consulta de saldo falhou; deploy cancelado" >&2
+  exit 1
+}
+if [[ -z "$balance_result" || "$balance_result" == *'data: ""'* || "$balance_result" == *'height: 0'* ]]; then
+  echo "saldo ugnot não confirmado pela RPC; deploy cancelado" >&2
+  exit 1
+fi
+printf '%s\n' "$balance_result"
+echo "Resposta da consulta recebida. Confirme no resultado acima/CLI que há ao menos ${REQUIRED_UGNOT} ugnot disponíveis (fee + depósito máximo)."
+read -r -p "Quantidade ugnot confirmada na carteira: " balance_ugnot
+if [[ ! "$balance_ugnot" =~ ^[0-9]+$ ]] || (( balance_ugnot < REQUIRED_UGNOT )); then
+  echo "saldo abaixo do mínimo conservador de ${REQUIRED_UGNOT} ugnot; deploy cancelado" >&2
+  exit 1
+fi
+read -r -p "Para transmitir addpkg para $pkgpath em $CHAIN_ID, digite DEPLOY LOTBOOK ONYX: " confirmation
+if [[ "$confirmation" != "DEPLOY LOTBOOK ONYX" ]]; then
+  echo "confirmação não recebida; deploy cancelado" >&2
+  exit 1
+fi
+
+stage_dir="$(mktemp -d .tmp/onyx-lotbook.XXXXXX)"
+cleanup() { rm -rf "$stage_dir"; }
+trap cleanup EXIT
+cp -R "$SRC_DIR/." "$stage_dir/"
+cat > "$stage_dir/gnomod.toml" <<EOF
+module = "$pkgpath"
+gno = "0.9"
+EOF
+
+echo "Transmitindo uma transação addpkg para $pkgpath..."
+tr -d '\n' < "$PASS_FILE" | gnokey maketx addpkg \
+  -pkgpath "$pkgpath" \
+  -pkgdir "$stage_dir" \
+  -gas-fee 5000ugnot \
+  -gas-wanted 5000000 \
+  -max-deposit 1000000ugnot \
+  -chainid "$CHAIN_ID" \
+  -remote "$RPC" \
+  -home "$KEY_HOME" \
+  -insecure-password-stdin \
+  "$KEY_NAME"
+
+echo "addpkg enviado. Após alguns segundos, verifique o Render em: https://latest.testnets.gno.land/r/${address}/lotbook"

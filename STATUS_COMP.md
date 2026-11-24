@@ -1,5 +1,5 @@
 MELHOR_SCORE: nenhum ainda (competição julgada; 24/24 testes locais passando, sem deploy na Onyx)
-PROXIMO_PASSO: Davi obter ugnot pelo faucet manual; então concluir deploy reproduzível e validar gnoweb na Onyx.
+PROXIMO_PASSO: Davi obter ≥1.005.000 ugnot no faucet; então executar deploy guardado e conferir o Render na Onyx.
 
 # Status — Gnome Tavern / Lotbook
 
@@ -8,4 +8,5 @@ PROXIMO_PASSO: Davi obter ugnot pelo faucet manual; então concluir deploy repro
 - Verificação de pré-condição Onyx: consulta pública de saldo via `gnokey query bank/balances/<endereço> -remote https://rpc.onyx.testnets.gno.land:443` retornou `height: 0` e `data: ""`; não há evidência utilizável de saldo. Nenhuma transação ou deploy executado.
 - L1–L3 concluídas. L4 local validada: gnodev carregou o pacote e gnoweb local respondeu HTTP 200; cobertura de segurança inglesa ampliada para 24 testes. A parte Onyx continua aguardando faucet/captcha manual.
 - Tentativa/limitação: consulta RPC de saldo não confirmou ugnot (resposta sem altura/dados); por segurança, deploy permanece suspenso.
-- Próximo passo concreto: Davi obter ugnot no faucet oficial de Onyx e confirmar saldo; depois preparar e validar deploy sem expor a chave. Nenhuma inscrição, aceite de termos, transmissão, push ou envio. Nenhum processo local deixado em execução.
+- 24/11/2026 01:29 BRT — L4 avançou sem saldo: criado `scripts/deploy_onyx.sh`, que consulta a RPC, exige saldo informado ≥1.005.000 ugnot, confirmação explícita e deploy no namespace do endereço; senha permanece em stdin, staging só em `.tmp/`. README documenta o procedimento. Validação: `bash -n` e execução segura cancelada pela RPC (`height: 0`, `data: ""`); `OMP_NUM_THREADS=4 ./scripts/test.sh`: 24/24; `git diff --check` limpo. Nenhuma transação transmitida.
+- Próximo passo concreto: Davi obter pelo menos 1.005.000 ugnot no faucet oficial e confirmar saldo; então executar `./scripts/deploy_onyx.sh` e verificar pacote/Render no gnoweb. Nenhuma inscrição, aceite de termos, transmissão, push ou envio. Nenhum processo local deixado em execução.

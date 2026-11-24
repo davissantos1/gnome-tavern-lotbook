@@ -30,9 +30,12 @@ The hackathon requires a live realm on [Onyx](https://docs.gno.land/resources/gn
 
 The testnet key, if present, is stored under `secrets/` (gitignored, mode 600). Never share the mnemonic or password in chat or commit them to git.
 
+After the faucet confirms at least 1,005,000 ugnot, `./scripts/deploy_onyx.sh` queries the public balance and asks the operator to confirm the amount and deployment explicitly before broadcasting one `addpkg` transaction. It deploys under the wallet's address namespace and stages the matching `gnomod.toml` only inside `.tmp/`. The script does not print or persist the key password.
+
 ## Project notes
 
 - [REGRAS_OFICIAIS.md](REGRAS_OFICIAIS.md) — hackathon rules
 - [PLANO.md](PLANO.md) — project scope and milestones
 - [DAVI_ACAO.md](DAVI_ACAO.md) — manual prerequisite for the testnet faucet
+- [scripts/deploy_onyx.sh](scripts/deploy_onyx.sh) — guarded Onyx deployment after the faucet
 - [STATUS_COMP.md](STATUS_COMP.md) — current progress
