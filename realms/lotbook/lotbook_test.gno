@@ -538,11 +538,21 @@ func TestSealedBidRejectsBadDepositAndCommitment(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
 	id := CreateSealedLot(cross(cur), "Sealed", "", 10, 20, 60, 60)
+	uassert.AbortsWithMessage(t, cur, "seller cannot bid", func() {
+		CommitSealedBid(cross(cur), id, SealedBidCommitment(id, seller, 10, "seller-salt"))
+	})
 	testing.SetRealm(testing.NewUserRealm(bidder1))
 	uassert.AbortsWithMessage(t, cur, "invalid commitment", func() { CommitSealedBid(cross(cur), id, "not-a-hash") })
 	testing.SetOriginSend(ugnotCoins(19))
 	uassert.AbortsWithMessage(t, cur, "must send exact deposit", func() { CommitSealedBid(cross(cur), id, SealedBidCommitment(id, bidder1, 10, "salt")) })
 	uassert.AbortsWithMessage(t, cur, "invalid sealed auction parameters", func() { CreateSealedLot(cross(cur), "bad", "", 30, 20, 1, 1) })
+	maxInt64 := int64(^uint64(0) >> 1)
+	uassert.AbortsWithMessage(t, cur, "sealed auction duration overflow", func() {
+		CreateSealedLot(cross(cur), "commit overflow", "", 10, 20, maxInt64, 1)
+	})
+	uassert.AbortsWithMessage(t, cur, "sealed auction duration overflow", func() {
+		CreateSealedLot(cross(cur), "reveal overflow", "", 10, 20, 1, maxInt64)
+	})
 }
 
 func TestSealedBidRejectsLateCommitAndInvalidRevealWithoutConsumingReveal(cur realm, t *testing.T) {

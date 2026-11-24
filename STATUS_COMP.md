@@ -1,5 +1,5 @@
 MELHOR_SCORE: nenhum ainda (competição julgada; 31/31 testes locais passando, sem deploy na Onyx)
-PROXIMO_PASSO: Davi obter ≥1.005.000 ugnot no faucet; então executar deploy guardado e conferir o Render na Onyx.
+PROXIMO_PASSO: Davi confirmar ≥1.005.000 ugnot na carteira via faucet; depois executar deploy guardado e conferir o Render na Onyx.
 
 # Status — Gnome Tavern / Lotbook
 
@@ -22,3 +22,5 @@ PROXIMO_PASSO: Davi obter ≥1.005.000 ugnot no faucet; então executar deploy g
 - 24/11/2026 — melhoria concreta de UX sealed-bid: a ficha agora muda a mensagem após o fim do commit, mostrando o maior lance revelado ou “no valid reveals yet”; antes a mensagem continuava dizendo que os valores estavam ocultos. README atualizado. `gno fmt`, `OMP_NUM_THREADS=4 ./scripts/test.sh`: 30/30; `git diff --check` limpo. Sem faucet, deploy, assinatura ou transmissão.
 - 24/11/2026 — UX de estado terminal: a ficha sealed agora mostra fase `complete` após liquidação ou cancelamento em vez de sugerir settlement ainda pendente. Regressão de render pós-liquidação incluída; `gno fmt`, `OMP_NUM_THREADS=4 ./scripts/test.sh`: 31/31; `git diff --check` limpo. Nenhuma ação Onyx.
 - 24/11/2026 07:09 BRT — melhoria do resumo do leiloeiro sealed: após o prazo de reveal, a ficha mostra totais de compromissos, reveals e depósitos não revelados; antes do prazo, o resumo não aparece. Teste inclui as duas condições. README atualizado. `gno fmt`, `OMP_NUM_THREADS=4 ./scripts/test.sh`: 31/31; `git diff --check` limpo. Sem deploy/transmissão. Próximo passo: Davi obter/confirmar ≥1.005.000 ugnot no faucet Onyx para deploy guardado e checagem do Render.
+
+- 24/11/2026 07:43 BRT — reforço das regressões do sealed-bid: incluídos casos para impedir o vendedor de comprometer lance no próprio lote e rejeitar overflow tanto no prazo de commit quanto na soma das janelas commit/reveal. `gno fmt`, `OMP_NUM_THREADS=4 ./scripts/test.sh`: 31/31; `git diff --check` limpo; `git check-ignore secrets/ keypass` confirmou ambos ignorados. Nenhum deploy/transmissão. Próximo: Davi confirmar ≥1.005.000 ugnot no faucet Onyx; então deploy guardado e conferência do Render.

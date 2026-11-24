@@ -12,3 +12,5 @@
 - 24/11/2026: teste adversarial para empate no sealed-bid confirma vencedor pelo menor endereço lexicográfico e valida reembolso/pagamento do desempate. Suíte: 28/28.
 - 24/11/2026: regressões sealed-bid cobrem commit após prazo, reveal inválido sem consumir a tentativa válida e settle repetido sem pagamento duplicado. Suíte local: 30/30; `git diff --check` limpo.
 - 24/11/2026: ficha sealed-bid agora comunica corretamente o estado pós-commit: maior lance revelado ou ausência de reveals válidos. Regressão coberta na suíte 30/30; README atualizado.
+
+- 24/11/2026: regressões do sealed-bid também cobrem auto-lance do vendedor e overflow nos prazos de commit e reveal; `OMP_NUM_THREADS=4 ./scripts/test.sh`: 31/31.
