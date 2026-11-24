@@ -25,6 +25,48 @@ Every bidder sends the same published deposit, so the transfer amount does not r
 
 The versioned commitment is SHA-256 of `lotbook-sealed-v1|lotID|address|amount|salt`. Use a strong, unique random salt for each lot. A sealed auction accepts at most 64 bidders so settlement has a fixed participant bound; the lot page displays this limit. After the reveal window, `SettleSealedLot` pays the highest revealed bid to the seller, credits revealed non-winners for withdrawal, and transfers unrevealed deposits to the seller. Ties go to the lexicographically smallest address.
 
+## Calling the realm
+
+The gnoweb pages are read-only. Until a wallet front end is available, users call state-changing functions with `gnokey maketx call`. Replace the uppercase placeholders with a local key name, the deployed realm path, the lot ID, and the auction parameters. Run `gnokey` with the Onyx chain ID and RPC shown below; transaction commands require a funded Onyx account.
+
+```bash
+export LOTBOOK_PATH='gno.land/r/<deployer-address>/lotbook'
+export ONYX_RPC='https://rpc.onyx.testnets.gno.land:443'
+export ONYX_KEY_HOME='/path/to/your/gnokey-home'
+export KEY_NAME='your-local-key-name'
+
+# Create an English lot: title, description, reserve, increment, duration in seconds.
+gnokey maketx call "$KEY_NAME" \
+  -pkgpath "$LOTBOOK_PATH" -func CreateLot \
+  -args 'Vintage field camera' 'Test lot' 100000 10000 3600 \
+  -chainid onyx-1 -remote "$ONYX_RPC" -home "$ONYX_KEY_HOME" -broadcast
+
+# Bid on that English lot. The sent amount is the full bid in ugnot.
+gnokey maketx call "$KEY_NAME" \
+  -pkgpath "$LOTBOOK_PATH" -func Bid -args '1' \
+  -send 110000ugnot -chainid onyx-1 -remote "$ONYX_RPC" \
+  -home "$ONYX_KEY_HOME" -broadcast
+
+# After the deadline, anyone may settle; a displaced bidder withdraws separately.
+gnokey maketx call "$KEY_NAME" \
+  -pkgpath "$LOTBOOK_PATH" -func Settle -args '1' \
+  -chainid onyx-1 -remote "$ONYX_RPC" -home "$ONYX_KEY_HOME" -broadcast
+gnokey maketx call "$KEY_NAME" \
+  -pkgpath "$LOTBOOK_PATH" -func Withdraw \
+  -chainid onyx-1 -remote "$ONYX_RPC" -home "$ONYX_KEY_HOME" -broadcast
+```
+
+For a sealed lot, call `CreateSealedLot` with title, description, reserve, fixed deposit, commit duration, and reveal duration. Each bidder calculates `SealedBidCommitment(lotID, bidderAddress, amount, salt)` locally. The preimage is `lotbook-sealed-v1|<lotID>|<bidder-address>|<amount>|<salt>` and the commitment is its lowercase SHA-256 hex digest. For example, use a strong random salt and compute it without adding the salt to shell history:
+
+```bash
+read -r -s -p 'Private bid salt: ' BID_SALT; printf '\n'
+PREIMAGE="lotbook-sealed-v1|1|<bidder-address>|150000|${BID_SALT}"
+COMMITMENT="$(printf '%s' "$PREIMAGE" | sha256sum | cut -d ' ' -f 1)"
+unset BID_SALT PREIMAGE
+```
+
+Keep the amount and salt privately so you can reveal them later. Call `CommitSealedBid` with the commitment and `-send <fixed-deposit>ugnot`. During the reveal window call `RevealSealedBid` with the same amount and salt; after the reveal deadline call `SettleSealedLot`. Never put the salt or key password in shell history, a shared log, or the repository. The command examples are templates: verify the realm path, lot ID, deadlines, and exact arguments before broadcasting.
+
 ## Local development (no faucet)
 
 The official toolchain is installed in `~/.gno/bin` (v1.8.0), with `GNOROOT` at `~/.gno/src`.
