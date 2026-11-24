@@ -11,6 +11,11 @@ import (
 
 const ugnot = "ugnot"
 
+// Anti-sniping extends an auction by two minutes when a bid lands in its last
+// two minutes. Repeated late bids can extend it again.
+const antiSnipeWindowSec int64 = 120
+const antiSnipeExtensionSec int64 = 120
+
 const (
 	statusOpen      = "open"
 	statusSettled   = "settled"
@@ -118,6 +123,10 @@ func Bid(cur realm, lotID int) {
 	}
 	if sent < minBid {
 		panic("bid too low")
+	}
+	now := time.Now().Unix()
+	if lot.EndsAt-now <= antiSnipeWindowSec {
+		lot.EndsAt = now + antiSnipeExtensionSec
 	}
 	if lot.HighestBid > 0 && lot.HighestBidder != "" {
 		pending[lot.HighestBidder] = pending[lot.HighestBidder] + lot.HighestBid

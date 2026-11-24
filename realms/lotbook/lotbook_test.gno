@@ -2,6 +2,7 @@ package lotbook
 
 import (
 	"chain"
+	"chain/banker"
 	"strings"
 	"testing"
 	"time"
@@ -329,5 +330,67 @@ func TestGetLotReturnsSnapshot(cur realm, t *testing.T) {
 	actual := GetLot(id)
 	if actual.Title != "Snapshot" || actual.Reserve != 10 {
 		t.Fatalf("GetLot exposed mutable state: %+v", actual)
+	}
+}
+
+func TestBidExtendsAuctionNearEnd(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "Anti-sniping", "", 10, 1, 3600)
+	before := time.Now().Unix() + antiSnipeWindowSec - 1
+	lots[id].EndsAt = before
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(10))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(10))
+	Bid(cross(cur), id)
+	if got := GetLot(id).EndsAt; got <= before {
+		t.Fatalf("late bid did not extend deadline: before=%d after=%d", before, got)
+	}
+}
+
+func TestBidDoesNotExtendOutsideAntiSnipeWindow(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "No extension", "", 10, 1, 3600)
+	deadline := time.Now().Unix() + antiSnipeWindowSec + 30
+	lots[id].EndsAt = deadline
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(10))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(10))
+	Bid(cross(cur), id)
+	if got := GetLot(id).EndsAt; got != deadline {
+		t.Fatalf("ordinary bid changed deadline: got=%d want=%d", got, deadline)
+	}
+}
+
+func TestWithdrawAggregatesOutbidRefundsAcrossLots(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id1 := CreateLot(cross(cur), "Refund one", "", 10, 1, 3600)
+	id2 := CreateLot(cross(cur), "Refund two", "", 20, 1, 3600)
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(10))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(10))
+	Bid(cross(cur), id1)
+	testing.SetOriginSend(ugnotCoins(20))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(20))
+	Bid(cross(cur), id2)
+	testing.SetRealm(testing.NewUserRealm(bidder2))
+	testing.SetOriginSend(ugnotCoins(11))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(11))
+	Bid(cross(cur), id1)
+	testing.SetOriginSend(ugnotCoins(21))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(21))
+	Bid(cross(cur), id2)
+	if got := PendingOf(bidder1); got != 30 {
+		t.Fatalf("combined refund: got=%d want=30", got)
+	}
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	Withdraw(cross(cur))
+	if got := PendingOf(bidder1); got != 0 {
+		t.Fatalf("withdraw did not clear combined balance: %d", got)
+	}
+	if got := banker.NewReadonlyBanker().GetCoins(bidder1).AmountOf(ugnot); got != 30 {
+		t.Fatalf("withdraw paid %d ugnot, want 30", got)
 	}
 }
