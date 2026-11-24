@@ -18,6 +18,10 @@ const ugnot = "ugnot"
 const antiSnipeWindowSec int64 = 120
 const antiSnipeExtensionSec int64 = 120
 
+// A sealed settlement scans all commitments twice; cap participation so one
+// auction cannot grow into an unbounded settlement transaction.
+const maxSealedBidders = 64
+
 const (
 	statusOpen      = "open"
 	statusSettled   = "settled"
@@ -201,6 +205,9 @@ func CommitSealedBid(cur realm, lotID int, commitment string) {
 	}
 	if sealedBids[lotID][caller] != nil {
 		panic("commitment already exists")
+	}
+	if len(sealedBids[lotID]) >= maxSealedBidders {
+		panic("sealed auction is full")
 	}
 	sealedBids[lotID][caller] = &SealedBid{Commitment: commitment}
 }
@@ -522,6 +529,8 @@ func renderLot(lot *Lot) string {
 		b.WriteString(formatTime(lot.RevealEndsAt))
 		b.WriteString("\n- Fixed bidder deposit: ")
 		b.WriteString(formatUgnot(lot.Deposit))
+		b.WriteString("\n- Maximum bidders: ")
+		b.WriteString(strconv.Itoa(maxSealedBidders))
 		b.WriteString("\n- Rule: unrevealed deposits are forfeited to the seller; revealed non-winners can withdraw their deposit.")
 		if lot.Status != statusOpen {
 			b.WriteString("\n- Phase: complete")

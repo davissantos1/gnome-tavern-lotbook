@@ -555,6 +555,28 @@ func TestSealedBidRejectsBadDepositAndCommitment(cur realm, t *testing.T) {
 	})
 }
 
+func TestSealedBidCapsParticipants(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateSealedLot(cross(cur), "Bounded sealed", "", 10, 20, 60, 60)
+	if page := Render(strconv.Itoa(id)); !strings.Contains(page, "- Maximum bidders: 64") {
+		t.Fatalf("lot page must disclose its bidder cap:\n%s", page)
+	}
+	// Populate distinct internal keys to exercise the boundary without
+	// simulating 64 funded wallets or treating these values as real addresses.
+	for i := 0; i < maxSealedBidders; i++ {
+		sealedBids[id][address("test-only-key-"+strconv.Itoa(i))] = &SealedBid{Commitment: strings.Repeat("a", 64)}
+	}
+	testing.SetRealm(testing.NewUserRealm(bidder3))
+	testing.SetOriginSend(ugnotCoins(20))
+	uassert.AbortsWithMessage(t, cur, "sealed auction is full", func() {
+		CommitSealedBid(cross(cur), id, SealedBidCommitment(id, bidder3, 10, "cap-test-salt"))
+	})
+	if len(sealedBids[id]) != maxSealedBidders {
+		t.Fatalf("full auction changed participant count: %d", len(sealedBids[id]))
+	}
+}
+
 func TestSealedBidRejectsLateCommitAndInvalidRevealWithoutConsumingReveal(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))

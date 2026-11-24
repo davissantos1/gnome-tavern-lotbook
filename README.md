@@ -22,7 +22,7 @@ These choices keep the realm small and make the escrow and privacy rules visible
 
 Every bidder sends the same published deposit, so the transfer amount does not reveal their bid. The bidder calls `SealedBidCommitment(lotID, bidder, amount, salt)` locally and keeps the salt private. During the commit phase, they call `CommitSealedBid` with the resulting hash and send exactly the lot's fixed deposit. During the reveal window, they call `RevealSealedBid` with the amount and salt.
 
-The versioned commitment is SHA-256 of `lotbook-sealed-v1|lotID|address|amount|salt`. Use a strong, unique random salt for each lot. After the reveal window, `SettleSealedLot` pays the highest revealed bid to the seller, credits revealed non-winners for withdrawal, and transfers unrevealed deposits to the seller. Ties go to the lexicographically smallest address.
+The versioned commitment is SHA-256 of `lotbook-sealed-v1|lotID|address|amount|salt`. Use a strong, unique random salt for each lot. A sealed auction accepts at most 64 bidders so settlement has a fixed participant bound; the lot page displays this limit. After the reveal window, `SettleSealedLot` pays the highest revealed bid to the seller, credits revealed non-winners for withdrawal, and transfers unrevealed deposits to the seller. Ties go to the lexicographically smallest address.
 
 ## Local development (no faucet)
 

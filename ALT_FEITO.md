@@ -14,3 +14,4 @@
 - 24/11/2026: ficha sealed-bid agora comunica corretamente o estado pós-commit: maior lance revelado ou ausência de reveals válidos. Regressão coberta na suíte 30/30; README atualizado.
 
 - 24/11/2026: regressões do sealed-bid também cobrem auto-lance do vendedor e overflow nos prazos de commit e reveal; `OMP_NUM_THREADS=4 ./scripts/test.sh`: 31/31.
+- 24/11/2026: capped sealed-bid participation at 64 commitments; the lot page discloses the cap, README explains the bounded settlement, and a regression verifies the next commit is rejected. `gno fmt`; `OMP_NUM_THREADS=4 GOMAXPROCS=4 ./scripts/test.sh`: 32/32; `git diff --check` clean.
