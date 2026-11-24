@@ -4,6 +4,8 @@ Lotbook is an on-chain auction house built for the [Gnome Tavern](https://doraha
 
 The realm renders a Markdown catalog and lot detail pages in gnoweb. English auction details include the on-chain bid history with UTC time, bidder address, and amount. Sealed bids stay hidden during the commit phase; the page only shows revealed amounts once the reveal phase begins.
 
+English bids accept only `ugnot`, so a mistaken multi-denomination transfer cannot leave an unrelated token trapped in the realm. Refund credits use checked `int64` addition and abort before a balance can wrap.
+
 ## Sealed-bid flow
 
 Every bidder sends the same published deposit, so the transfer amount does not reveal their bid. The bidder calls `SealedBidCommitment(lotID, bidder, amount, salt)` locally and keeps the salt private. During the commit phase, they call `CommitSealedBid` with the resulting hash and send exactly the lot's fixed deposit. During the reveal window, they call `RevealSealedBid` with the amount and salt.

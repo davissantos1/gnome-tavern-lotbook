@@ -94,6 +94,17 @@ func getLot(id int) *Lot {
 	return lot
 }
 
+func addPending(addr address, amount int64) {
+	if amount <= 0 {
+		return
+	}
+	maxInt64 := int64(^uint64(0) >> 1)
+	if pending[addr] > maxInt64-amount {
+		panic("refund total overflow")
+	}
+	pending[addr] += amount
+}
+
 // CreateLot opens an English auction. durationSec is counted from time.Now().
 func CreateLot(cur realm, title, description string, reserve, increment, durationSec int64) int {
 	prev := cur.Previous()
@@ -264,11 +275,7 @@ func SettleSealedLot(cur realm, lotID int) {
 				refund -= winningBid
 			}
 			if refund > 0 {
-				maxInt64 := int64(^uint64(0) >> 1)
-				if pending[bidder] > maxInt64-refund {
-					panic("refund total overflow")
-				}
-				pending[bidder] += refund
+				addPending(bidder, refund)
 			}
 		}
 	}
@@ -287,7 +294,8 @@ func SettleSealedLot(cur realm, lotID int) {
 func Bid(cur realm, lotID int) {
 	prev := cur.Previous()
 	caller := requireUser(prev.IsUserCall(), prev.Address())
-	sent := unsafe.OriginSend().AmountOf(ugnot)
+	sentCoins := unsafe.OriginSend()
+	sent := sentCoins.AmountOf(ugnot)
 	lot := getLot(lotID)
 	if lot.Status != statusOpen {
 		panic("lot not open")
@@ -297,6 +305,9 @@ func Bid(cur realm, lotID int) {
 	}
 	if caller == lot.Seller {
 		panic("seller cannot bid")
+	}
+	if sentCoins.String() != chain.NewCoins(chain.NewCoin(ugnot, sent)).String() {
+		panic("bid must send only ugnot")
 	}
 	if sent <= 0 {
 		panic("bid must send ugnot")
@@ -316,7 +327,7 @@ func Bid(cur realm, lotID int) {
 		lot.EndsAt = now + antiSnipeExtensionSec
 	}
 	if lot.HighestBid > 0 && lot.HighestBidder != "" {
-		pending[lot.HighestBidder] = pending[lot.HighestBidder] + lot.HighestBid
+		addPending(lot.HighestBidder, lot.HighestBid)
 	}
 	lot.HighestBid = sent
 	lot.HighestBidder = caller
@@ -355,7 +366,7 @@ func Settle(cur realm, lotID int) {
 		return
 	}
 	if lot.HighestBid > 0 && lot.HighestBidder != "" {
-		pending[lot.HighestBidder] = pending[lot.HighestBidder] + lot.HighestBid
+		addPending(lot.HighestBidder, lot.HighestBid)
 	}
 	lot.Status = statusUnsold
 }

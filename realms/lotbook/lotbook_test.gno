@@ -221,6 +221,37 @@ func TestBidRejectsMissingFunds(cur realm, t *testing.T) {
 	uassert.AbortsWithMessage(t, cur, "bid must send ugnot", func() { Bid(cross(cur), id) })
 }
 
+func TestBidRejectsOtherDenominations(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "Wrong denom", "", 10, 1, 3600)
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	mixed := chain.NewCoins(chain.NewCoin(ugnot, 10), chain.NewCoin("foo", 1))
+	testing.SetOriginSend(mixed)
+	uassert.AbortsWithMessage(t, cur, "bid must send only ugnot", func() { Bid(cross(cur), id) })
+	if GetLot(id).HighestBid != 0 {
+		t.Fatal("mixed-denomination transfer changed the auction")
+	}
+}
+
+func TestOutbidRefundRejectsOverflow(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "Refund overflow", "", 10, 1, 3600)
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(10))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(10))
+	Bid(cross(cur), id)
+	pending[bidder1] = int64(^uint64(0) >> 1)
+	testing.SetRealm(testing.NewUserRealm(bidder2))
+	testing.SetOriginSend(ugnotCoins(11))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(11))
+	uassert.AbortsWithMessage(t, cur, "refund total overflow", func() { Bid(cross(cur), id) })
+	if got := GetLot(id).HighestBidder; got != bidder1 {
+		t.Fatalf("failed refund overflow changed highest bidder: got %s", got)
+	}
+}
+
 func TestBidRejectsAfterEnd(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
