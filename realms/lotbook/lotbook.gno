@@ -113,15 +113,26 @@ func addPending(addr address, amount int64) {
 	pending[addr] += amount
 }
 
+// Bound stored text and the rendering work attributable to a single lot.
+func validateLotText(title, description string) {
+	if strings.TrimSpace(title) == "" {
+		panic("title required")
+	}
+	if len(title) > 120 {
+		panic("title too long")
+	}
+	if len(description) > 2000 {
+		panic("description too long")
+	}
+}
+
 // CreateLot opens an English auction. durationSec is counted from time.Now().
 func CreateLot(cur realm, title, description string, reserve, increment, durationSec int64) int {
 	prev := cur.Previous()
 	_ = requireUser(prev.IsUserCall(), prev.Address())
 	seller := prev.Address()
+	validateLotText(title, description)
 	title = strings.TrimSpace(title)
-	if title == "" {
-		panic("title required")
-	}
 	if reserve < 0 || increment <= 0 || durationSec <= 0 {
 		panic("invalid auction parameters")
 	}
@@ -151,10 +162,8 @@ func CreateLot(cur realm, title, description string, reserve, increment, duratio
 func CreateSealedLot(cur realm, title, description string, reserve, deposit, commitDurationSec, revealDurationSec int64) int {
 	prev := cur.Previous()
 	_ = requireUser(prev.IsUserCall(), prev.Address())
+	validateLotText(title, description)
 	title = strings.TrimSpace(title)
-	if title == "" {
-		panic("title required")
-	}
 	if reserve <= 0 || deposit < reserve || commitDurationSec <= 0 || revealDurationSec <= 0 {
 		panic("invalid sealed auction parameters")
 	}
@@ -238,7 +247,7 @@ func RevealSealedBid(cur realm, lotID int, amount int64, salt string) {
 	if entry.Revealed {
 		panic("already revealed")
 	}
-	if amount < lot.Reserve || amount > lot.Deposit {
+	if amount <= 0 || amount > lot.Deposit {
 		panic("invalid revealed bid amount")
 	}
 	if SealedBidCommitment(lotID, caller, amount, salt) != entry.Commitment {
@@ -274,6 +283,9 @@ func SettleSealedLot(cur realm, lotID int) {
 			slashTotal += lot.Deposit
 			continue
 		}
+		if entry.Amount < lot.Reserve {
+			continue
+		}
 		if entry.Amount > winningBid || (entry.Amount == winningBid && entry.Amount > 0 && bidder.String() < winner.String()) {
 			winner = bidder
 			winningBid = entry.Amount
@@ -283,6 +295,8 @@ func SettleSealedLot(cur realm, lotID int) {
 	if winningBid > maxInt64-slashTotal {
 		panic("settlement total overflow")
 	}
+	lot.HighestBid = winningBid
+	lot.HighestBidder = winner
 	lot.Status = statusSettled
 	for bidder, entry := range sealedBids[lotID] {
 		if entry.Revealed {
@@ -313,6 +327,9 @@ func Bid(cur realm, lotID int) {
 	sentCoins := unsafe.OriginSend()
 	sent := sentCoins.AmountOf(ugnot)
 	lot := getLot(lotID)
+	if lot.AuctionType != auctionEnglish {
+		panic("cannot place English bid on sealed-bid lot")
+	}
 	if lot.Status != statusOpen {
 		panic("lot not open")
 	}
@@ -447,7 +464,9 @@ func escapeMarkdownText(value string) string {
 		"(", "\\(",
 		")", "\\)",
 		"#", "\\#",
-		">", "\\>",
+		"&", "&amp;",
+		"<", "&lt;",
+		">", "&gt;",
 		"|", "\\|",
 	).Replace(value)
 }
@@ -548,7 +567,7 @@ func renderLot(lot *Lot) string {
 		b.WriteString(formatUgnot(lot.Deposit))
 		b.WriteString("\n- Maximum bidders: ")
 		b.WriteString(strconv.Itoa(maxSealedBidders))
-		b.WriteString("\n- Rule: unrevealed deposits are forfeited to the seller; revealed non-winners can withdraw their deposit.")
+		b.WriteString("\n- Rule: unrevealed deposits are forfeited to the seller; revealed non-winners, including bids below reserve, can withdraw their deposit.")
 		if lot.Status != statusOpen {
 			b.WriteString("\n- Phase: complete")
 		} else if time.Now().Unix() < lot.CommitEndsAt {
@@ -584,7 +603,7 @@ func renderLot(lot *Lot) string {
 			var shownWinner address
 			var shownBid int64
 			for bidder, entry := range sealedBids[lot.ID] {
-				if entry.Revealed && (entry.Amount > shownBid || (entry.Amount == shownBid && entry.Amount > 0 && bidder.String() < shownWinner.String())) {
+				if entry.Revealed && entry.Amount >= lot.Reserve && (entry.Amount > shownBid || (entry.Amount == shownBid && entry.Amount > 0 && bidder.String() < shownWinner.String())) {
 					shownWinner = bidder
 					shownBid = entry.Amount
 				}

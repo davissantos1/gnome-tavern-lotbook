@@ -728,3 +728,76 @@ func TestSealedBidTieBreakIsDeterministic(cur realm, t *testing.T) {
 		t.Fatalf("seller proceeds on tie: got %d want %d", got, amount)
 	}
 }
+
+func TestBidRejectsSealedLot(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateSealedLot(cross(cur), "Sealed", "", 100, 200, 60, 60)
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(150))
+	uassert.AbortsWithMessage(t, cur, "cannot place English bid on sealed-bid lot", func() { Bid(cross(cur), id) })
+	if GetLot(id).HighestBid != 0 || len(bidHistory[id]) != 0 {
+		t.Fatal("rejected bid changed the lot")
+	}
+}
+
+func TestRenderEscapesHTMLDelimiters(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "<b>title</b>", "<i>description</i>", 1, 1, 60)
+	if !strings.Contains(Render(""), "&lt;b&gt;title&lt;/b&gt;") ||
+		!strings.Contains(Render(strconv.Itoa(id)), "&lt;i&gt;description&lt;/i&gt;") {
+		t.Fatal("HTML delimiters were not encoded as text")
+	}
+}
+
+func TestLotTextByteLimits(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	title := strings.Repeat("é", 60)
+	description := strings.Repeat("é", 1000)
+	CreateLot(cross(cur), title, description, 1, 1, 60)
+	CreateSealedLot(cross(cur), title, description, 1, 2, 60, 60)
+	uassert.AbortsWithMessage(t, cur, "title too long", func() { CreateLot(cross(cur), title+"x", "", 1, 1, 60) })
+	uassert.AbortsWithMessage(t, cur, "description too long", func() { CreateLot(cross(cur), title, description+"x", 1, 1, 60) })
+	uassert.AbortsWithMessage(t, cur, "title too long", func() { CreateSealedLot(cross(cur), title+"x", "", 1, 2, 60, 60) })
+	uassert.AbortsWithMessage(t, cur, "description too long", func() { CreateSealedLot(cross(cur), title, description+"x", 1, 2, 60, 60) })
+	if nextID != 3 {
+		t.Fatal("rejected text allocated a lot")
+	}
+}
+
+func TestSealedSettlementPublishesWinner(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateSealedLot(cross(cur), "Sealed", "", 10, 20, 60, 60)
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(20))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(20))
+	CommitSealedBid(cross(cur), id, SealedBidCommitment(id, bidder1, 15, "winner"))
+	lots[id].CommitEndsAt = time.Now().Unix() - 1
+	RevealSealedBid(cross(cur), id, 15, "winner")
+	lots[id].RevealEndsAt = time.Now().Unix()
+	SettleSealedLot(cross(cur), id)
+	lot := GetLot(id)
+	if lot.HighestBid != 15 || lot.HighestBidder != bidder1 {
+		t.Fatal("settled lot does not publish its winner")
+	}
+}
+
+func TestBelowReserveRevealRefundsDeposit(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateSealedLot(cross(cur), "Sealed", "", 50, 100, 60, 60)
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(100))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(100))
+	CommitSealedBid(cross(cur), id, SealedBidCommitment(id, bidder1, 40, "below-reserve"))
+	lots[id].CommitEndsAt = time.Now().Unix() - 1
+	RevealSealedBid(cross(cur), id, 40, "below-reserve")
+	lots[id].RevealEndsAt = time.Now().Unix()
+	SettleSealedLot(cross(cur), id)
+	if PendingOf(bidder1) != 100 || PendingOf(seller) != 0 || GetLot(id).HighestBid != 0 {
+		t.Fatal("below-reserve reveal should refund the deposit without selecting a winner")
+	}
+}
