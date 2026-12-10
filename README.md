@@ -33,39 +33,68 @@ The gnoweb pages are read-only. Until a wallet front end is available, users cal
 export LOTBOOK_PATH='gno.land/r/<deployer-address>/lotbook'
 export ONYX_RPC='https://rpc.onyx.testnets.gno.land:443'
 export ONYX_KEY_HOME='/path/to/your/gnokey-home'
-export KEY_NAME='your-local-key-name'
+export KEY_NAME='your-local-key-name'  # gnokey expects it after the flags
 
 # Create an English lot: title, description, reserve, increment, duration in seconds.
-gnokey maketx call "$KEY_NAME" \
-  -pkgpath "$LOTBOOK_PATH" -func CreateLot \
-  -args 'Vintage field camera' 'Test lot' 100000 10000 3600 \
-  -chainid onyx-1 -remote "$ONYX_RPC" -home "$ONYX_KEY_HOME" -broadcast
+gnokey maketx call -pkgpath "$LOTBOOK_PATH" -func CreateLot \
+  -args 'Vintage field camera' -args 'Test lot' -args 100000 -args 10000 -args 3600 \
+  -gas-fee 20000ugnot -gas-wanted 20000000 \
+  -chainid onyx-1 -remote "$ONYX_RPC" -home "$ONYX_KEY_HOME" -broadcast "$KEY_NAME"
 
-# Bid on that English lot. The sent amount is the full bid in ugnot.
-gnokey maketx call "$KEY_NAME" \
-  -pkgpath "$LOTBOOK_PATH" -func Bid -args '1' \
-  -send 110000ugnot -chainid onyx-1 -remote "$ONYX_RPC" \
-  -home "$ONYX_KEY_HOME" -broadcast
+# Bid on lot 1. The sent amount is the full bid.
+gnokey maketx call -pkgpath "$LOTBOOK_PATH" -func Bid \
+  -args 1 -send 110000ugnot \
+  -gas-fee 20000ugnot -gas-wanted 20000000 \
+  -chainid onyx-1 -remote "$ONYX_RPC" -home "$ONYX_KEY_HOME" -broadcast "$KEY_NAME"
 
-# After the deadline, anyone may settle; a displaced bidder withdraws separately.
-gnokey maketx call "$KEY_NAME" \
-  -pkgpath "$LOTBOOK_PATH" -func Settle -args '1' \
-  -chainid onyx-1 -remote "$ONYX_RPC" -home "$ONYX_KEY_HOME" -broadcast
-gnokey maketx call "$KEY_NAME" \
-  -pkgpath "$LOTBOOK_PATH" -func Withdraw \
-  -chainid onyx-1 -remote "$ONYX_RPC" -home "$ONYX_KEY_HOME" -broadcast
+# After the deadline anyone may settle.
+gnokey maketx call -pkgpath "$LOTBOOK_PATH" -func Settle \
+  -args 1 \
+  -gas-fee 20000ugnot -gas-wanted 20000000 \
+  -chainid onyx-1 -remote "$ONYX_RPC" -home "$ONYX_KEY_HOME" -broadcast "$KEY_NAME"
+
+# A displaced bidder collects the refund.
+gnokey maketx call -pkgpath "$LOTBOOK_PATH" -func Withdraw \
+  -gas-fee 20000ugnot -gas-wanted 20000000 \
+  -chainid onyx-1 -remote "$ONYX_RPC" -home "$ONYX_KEY_HOME" -broadcast "$KEY_NAME"
 ```
 
 For a sealed lot, call `CreateSealedLot` with title, description, reserve, fixed deposit, commit duration, and reveal duration. Each bidder calculates `SealedBidCommitment(lotID, bidderAddress, amount, salt)` locally. The preimage is `lotbook-sealed-v1|<lotID>|<bidder-address>|<amount>|<salt>` and the commitment is its lowercase SHA-256 hex digest. For example, use a strong random salt and compute it without adding the salt to shell history:
 
 ```bash
 read -r -s -p 'Private bid salt: ' BID_SALT; printf '\n'
-PREIMAGE="lotbook-sealed-v1|1|<bidder-address>|150000|${BID_SALT}"
+PREIMAGE="lotbook-sealed-v1|2|<bidder-address>|150000|${BID_SALT}"
 COMMITMENT="$(printf '%s' "$PREIMAGE" | sha256sum | cut -d ' ' -f 1)"
-unset BID_SALT PREIMAGE
+unset PREIMAGE  # keep BID_SALT somewhere private until the reveal
 ```
 
 Keep the amount and salt privately so you can reveal them later. Call `CommitSealedBid` with the commitment and `-send <fixed-deposit>ugnot`. During the reveal window call `RevealSealedBid` with the same amount and salt; after the reveal deadline call `SettleSealedLot`. Never put the salt or key password in shell history, a shared log, or the repository. The command examples are templates: verify the realm path, lot ID, deadlines, and exact arguments before broadcasting.
+
+```bash
+# Title, description, reserve, fixed deposit, commit seconds, reveal seconds.
+gnokey maketx call -pkgpath "$LOTBOOK_PATH" -func CreateSealedLot \
+  -args 'Sealed camera' -args 'Test lot' -args 100000 -args 200000 -args 3600 -args 3600 \
+  -gas-fee 20000ugnot -gas-wanted 20000000 \
+  -chainid onyx-1 -remote "$ONYX_RPC" -home "$ONYX_KEY_HOME" -broadcast "$KEY_NAME"
+
+# Commit: send exactly the fixed deposit. Lot 2 is the sealed one here.
+gnokey maketx call -pkgpath "$LOTBOOK_PATH" -func CommitSealedBid \
+  -args 2 -args "$COMMITMENT" -send 200000ugnot \
+  -gas-fee 20000ugnot -gas-wanted 20000000 \
+  -chainid onyx-1 -remote "$ONYX_RPC" -home "$ONYX_KEY_HOME" -broadcast "$KEY_NAME"
+
+# Reveal during the reveal window (the salt becomes public at this point).
+gnokey maketx call -pkgpath "$LOTBOOK_PATH" -func RevealSealedBid \
+  -args 2 -args 150000 -args "$BID_SALT" \
+  -gas-fee 20000ugnot -gas-wanted 20000000 \
+  -chainid onyx-1 -remote "$ONYX_RPC" -home "$ONYX_KEY_HOME" -broadcast "$KEY_NAME"
+
+# After the reveal deadline anyone may settle; refunds use Withdraw.
+gnokey maketx call -pkgpath "$LOTBOOK_PATH" -func SettleSealedLot \
+  -args 2 \
+  -gas-fee 20000ugnot -gas-wanted 20000000 \
+  -chainid onyx-1 -remote "$ONYX_RPC" -home "$ONYX_KEY_HOME" -broadcast "$KEY_NAME"
+```
 
 ## Local development (no faucet)
 
@@ -85,7 +114,7 @@ The hackathon requires a live realm on [Onyx](https://docs.gno.land/resources/gn
 
 The testnet key, if present, is stored under `secrets/` (gitignored, mode 600). Never share the mnemonic or password in chat or commit them to git.
 
-After the faucet confirms at least 1,005,000 ugnot, `./scripts/deploy_onyx.sh` queries the public balance and asks the operator to confirm the amount and deployment explicitly before broadcasting one `addpkg` transaction. It deploys under the wallet's address namespace and stages the matching `gnomod.toml` only inside `.tmp/`. The script does not print or persist the key password.
+After the faucet confirms at least 4,050,000 ugnot (fee plus maximum storage deposit), `./scripts/deploy_onyx.sh` queries the public balance and asks the operator to confirm the amount and deployment explicitly before broadcasting one `addpkg` transaction. It deploys under the wallet's address namespace and stages the matching `gnomod.toml` only inside `.tmp/`. The script does not print or persist the key password.
 
 ## Project notes
 
