@@ -162,7 +162,7 @@ class ShellScriptTests(unittest.TestCase):
 
     def test_deploy_cancels_on_wrong_confirmation_phrase(self):
         self.prepare_deploy()
-        r = self.run_script("deploy_onyx.sh", stdin="1005000\nsim\n")
+        r = self.run_script("deploy_onyx.sh", stdin="4050000\nsim\n")
         self.assertEqual(r.returncode, 1)
         self.assertIn("confirmação não recebida", r.stderr)
 
@@ -180,7 +180,7 @@ class ShellScriptTests(unittest.TestCase):
             '  printf "gnomod=%s\\n" "$(cat "$pkgdir/gnomod.toml")" >> "$STUB_LOG"\n'
             'fi\n',
         )
-        r = self.run_script("deploy_onyx.sh", stdin="1005000\nDEPLOY LOTBOOK ONYX\n")
+        r = self.run_script("deploy_onyx.sh", stdin="4050000\nDEPLOY LOTBOOK ONYX\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         lines = self.log_lines()
         maketx = [ln for ln in lines if ln.startswith("gnokey maketx addpkg")]
@@ -188,8 +188,9 @@ class ShellScriptTests(unittest.TestCase):
         cmd = maketx[0]
         for expected in (
             f"-pkgpath gno.land/r/{VALID_ADDR}/lotbook",
-            "-gas-fee 5000ugnot",
-            "-max-deposit 1000000ugnot",
+            "-gas-fee 50000ugnot",
+            "-gas-wanted 40000000",
+            "-max-deposit 4000000ugnot",
             "-chainid onyx-1",
             "-insecure-password-stdin",
             "lotbook-onyx",
@@ -203,7 +204,7 @@ class ShellScriptTests(unittest.TestCase):
     def test_deploy_accepts_the_real_balance_output(self):
         # gnokey prints "height: 0" on successful queries too (seen on Onyx 2026-12-10).
         self.prepare_deploy(balance_output='height: 0\ndata: "100000000ugnot"')
-        r = self.run_script("deploy_onyx.sh", stdin="1005000\nsim\n")
+        r = self.run_script("deploy_onyx.sh", stdin="4050000\nsim\n")
         self.assertIn("confirmação não recebida", r.stderr)
         self.assertNotIn("não confirmado", r.stderr)
 

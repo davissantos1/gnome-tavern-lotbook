@@ -14,7 +14,12 @@ readonly KEY_NAME="lotbook-onyx"
 readonly ADDR_FILE="secrets/address"
 readonly PASS_FILE="secrets/keypass"
 readonly SRC_DIR="$(pwd)/realms/lotbook"
-readonly REQUIRED_UGNOT=1005000 # 5000 transaction fee + up to 1,000,000 storage deposit
+# Measured on a local gnodev 1.8.0 node (scripts/smoke_local.py): addpkg uses ~28.5M gas and
+# ~2.7M ugnot of storage deposit. Onyx gas price on 2026-12-10: 1ugnot per 1000 gas.
+readonly GAS_FEE_UGNOT=50000
+readonly GAS_WANTED=40000000
+readonly MAX_DEPOSIT_UGNOT=4000000
+readonly REQUIRED_UGNOT=$((GAS_FEE_UGNOT + MAX_DEPOSIT_UGNOT))
 
 for file in "$ADDR_FILE" "$PASS_FILE"; do
   if [[ ! -f "$file" ]]; then
@@ -76,9 +81,9 @@ echo "Transmitindo uma transação addpkg para $pkgpath..."
 tr -d '\n' < "$PASS_FILE" | gnokey maketx addpkg \
   -pkgpath "$pkgpath" \
   -pkgdir "$stage_dir" \
-  -gas-fee 5000ugnot \
-  -gas-wanted 5000000 \
-  -max-deposit 1000000ugnot \
+  -gas-fee "${GAS_FEE_UGNOT}ugnot" \
+  -gas-wanted "$GAS_WANTED" \
+  -max-deposit "${MAX_DEPOSIT_UGNOT}ugnot" \
   -chainid "$CHAIN_ID" \
   -remote "$RPC" \
   -home "$KEY_HOME" \
