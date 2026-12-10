@@ -116,7 +116,7 @@ def expect(label, actual, wanted):
 def wait_for_node():
     for _ in range(60):
         try:
-            fetch("/")
+            fetch("/r/dev/empty")  # "/" answers with a redirect
             return
         except OSError:
             time.sleep(2)
@@ -202,7 +202,11 @@ def main():
             node = subprocess.Popen(["gnodev", "local", "-no-watch", "-interactive=false", "-empty-blocks", "-home", home, *accounts],
                                     cwd=empty, env=ENV, stdout=log, stderr=log, start_new_session=True)
             try:
-                wait_for_node()
+                try:
+                    wait_for_node()
+                except SystemExit:
+                    print((Path(home) / "node.log").read_text(encoding="utf-8")[-2000:])
+                    raise
                 run(chain, pkg)
             finally:
                 os.killpg(node.pid, signal.SIGTERM)
