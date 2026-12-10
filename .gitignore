@@ -16,3 +16,8 @@ keypass
 # binários e dumps
 *.swp
 .DS_Store
+
+# ferramentas
+.coverage
+__pycache__/
+*.pyc

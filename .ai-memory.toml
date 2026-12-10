@@ -1,0 +1,9 @@
+workspace = "work"
+project = "dorahacks_gnometavern"
+
+[briefing]
+inject_on_session_start = "true"
+max_chars = 2500
+
+[capture]
+ignore_paths = [".env", ".env.*", ".dev.vars", "*.pem", "*.key", "credentials.json", "auth.json", "node_modules/**", ".git/**", ".venv/**", "venv_ai/**", "AI_Memory/data/**", "**/.env", "**/.env.*", "**/.dev.vars", "**/*.pem", "**/*.key", "**/credentials.json", "**/auth.json", "**/node_modules/**", "**/.git/**", "**/.venv/**", "**/venv_ai/**", "**/AI_Memory/data/**"]

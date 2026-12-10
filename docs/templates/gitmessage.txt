@@ -1,0 +1,8 @@
+# type(scope): imperative description, lowercase, no period, up to 72 chars, in English
+# types: feat fix docs test refactor perf build ci chore style revert
+# breaking change: feat(api)!: ...  plus footer BREAKING CHANGE: ...
+
+# Body: why it changed, evidence (command and result), risk. Blank line above.
+
+# Refs: ADR-NNN, REV-XX, issue #N
+# Co-Authored-By: AI Name <noreply@anthropic.com>

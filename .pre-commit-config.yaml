@@ -1,0 +1,37 @@
+# Generic, language-agnostic hooks. Add linters/formatters per language.
+# Install: pipx install pre-commit && pre-commit install
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ["--maxkb=1024"]
+      - id: detect-private-key
+      - id: check-yaml
+      - id: check-json
+      - id: mixed-line-ending
+        args: ["--fix=lf"]
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+
+  - repo: local
+    hooks:
+      - id: gate-staged
+        name: gate (segredos + TDD no commit)
+        entry: python3 scripts/gate_check.py --staged
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: gate-push
+        name: gate (TDD + segredos no push)
+        entry: python3 scripts/gate_check.py --push
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

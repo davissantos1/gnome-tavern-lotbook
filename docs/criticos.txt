@@ -1,0 +1,125 @@
+Critical Modules and Tests for GnomeTavern / Lotbook Project
+
+This file documents the critical modules and tests that should be prioritized
+for mutation testing and validation in the Gno (Gno.land) stack.
+
+=== ENGLISH SECTION ===
+
+1. test.sh (script) - Main test runner
+   - Runs: OMP_NUM_THREADS=4 GOMAXPROCS=4 ./scripts/test.sh
+   - Coverage: 34/34 tests (as of latest validation)
+   - Critical path: sealed-bid commit/reveal/settle logic
+   - Mutants targeted: GAS costs, overflow conditions, participant limits
+
+2. gate_check.py (script) - Gate validation
+   - Validates: sealed-bid rules, participant limits, commit windows
+   - Critical: participant max (64 for English, 128 for some configurations)
+   - Mutants: overflow in participant counting, limit rejection
+
+3. deploy_onyx.sh (script) - Onyx network deployment
+   - Critical: faucet balance ≥1.005.000 ugnot
+   - Dependencies: GPU lock, RPC connectivity
+   - Mutants: balance checks, RPC response handling
+
+4. realms/lotbook/lotbook.gno - Main Gno smart contract
+   - Functions: CreateLot, Bid, Reveal, Settle, Cancel
+   - Critical fields: participant count, gas limits, timestamp boundaries
+   - Mutants: overflow in commit/reveal windows, balance assertions
+
+5. realms/lotbook/lotbook_test.gno - Test contract
+   - Covers: sealed-bid edge cases, reveal validation, settlement logic
+   - Critical: GAS accumulation, participant ordering, settlement conditions
+
+6. scripts/env.sh - Environment configuration
+   - Critical: GPU lock flocks, RPC endpoints, key management
+   - Mutants: environment variable handling, lock acquisition
+
+7. scripts/check_ledger.py - Ledger verification
+   - Critical: balance verification, transaction history
+   - Mutants: ledger query failures, missing transaction records
+
+8. scripts/request_faucet.sh - Faucet interaction
+   - Critical: captcha solving, balance request, ugnot amounts
+   - Mutants: faucet response parsing, amount validation
+
+9. scripts/gate_check.py - Gate validation (duplicate reference)
+   - See: test_gate_check.py unit tests
+   - Critical: rule enforcement, participant validation
+
+10. SUBMISSAO_CANDIDATA.md - Submission documentation
+    - Critical: project naming rules ("Gno" prefix prohibited)
+    - Critical: onyx-1 testnet requirements, faucet confirmation
+
+=== PORTUGUESE SECTION ===
+
+1. test.sh (script) - Runner principal de testes
+   - Executa: OMP_NUM_THREADS=4 GOMAXPROCS=4 ./scripts/test.sh
+   - Cobertura: 34/34 testes (última validação)
+   - Caminho crítico: lógica sealed-bid commit/reveal/settle
+
+2. gate_check.py (script) - Validação de portão
+   - Valida: regras sealed-bid, limites de participantes, janelas de commit
+   - Crítico: limite máximo de participantes (64 para inglês, 128 para configurações)
+   - Mutantes: estouro no contagem de participantes, rejeição de limite
+
+3. deploy_onyx.sh (script) - Deploy na rede Onyx
+   - Crítico: saldo do faucet ≥1.005.000 ugnot
+   - Dependências: GPU lock, conectividade RPC
+   - Mutantes: verificações de saldo, manipulação de resposta RPC
+
+4. realms/lotbook/lotbook.gno - Contrato inteligente principal
+   - Funções: CreateLot, Bid, Reveal, Settle, Cancel
+   - Campos críticos: contagem de participantes, limites de GAS, limites de timestamp
+   - Mutantes: estouro em janelas commit/reveal, assertions de saldo
+
+5. realms/lotbook/lotbook_test.gno - Contrato de teste
+   - Cobrimos: casos extremos sealed-bid, validação de reveal, lógica de settlement
+   - Crítico: acumulação de GAS, ordem de participantes, condições de settlement
+
+6. scripts/env.sh - Configuração de ambiente
+   - Crítico: GPU lock flocks, endpoints RPC, gerenciamento de chaves
+   - Mutantes: manipulação de variáveis de ambiente, aquisição de lock
+
+7. scripts/check_ledger.py - Verificação de ledger
+   - Crítico: verificação de saldo, histórico de transações
+   - Mutantes: falhas na query de ledger, registros de transação faltando
+
+8. scripts/request_faucet.sh - Interação com faucet
+   - Crítico: resolução de captcha, requisição de saldo, valores em ugnot
+   - Mutantes: parsing de resposta do faucet, validação de amount
+
+9. scripts/gate_check.py - Validação de portão (referência duplicada)
+   - Consulte: testes unitários test_gate_check.py
+   - Crítico: enforcement de regras, validação de participantes
+
+10. SUBMISSAO_CANDIDATA.md - Documentação de submissão
+    - Crítico: regras de nome do projeto ("Gno" prefixo proibido)
+    - Crítico: requisitos do testnet onyx-1, confirmação do faucet
+
+=== MUTATION TESTING PRIORITIES ===
+
+High Priority (target ≥80% mutation coverage):
+- Participant limit enforcement (64/128)
+- Gas cost calculations and overflow
+- Timestamp boundary conditions in commit/reveal windows
+- Balance verification in settlement logic
+- Faucet balance validation (≥1.005.000 ugnot)
+
+Medium Priority:
+- GAS accumulation tracking
+- Participant ordering in sealed-bid
+- Commit window validity
+- Reveal validation rules
+
+Low Priority:
+- API endpoint formatting
+- Environment variable handling
+- Non-critical UI/logic flows
+
+=== NEXT STEPS ===
+
+1. Create critical module tests that specifically target mutation survivors
+2. Add xfail tests that prove identified weaknesses
+3. Document mutant-killing test patterns in this file
+4. Run mutation testing Brain/Tools/Mutacao.py when applicable
+5. Focus on faucet balance ≥1.005.000 ugnot before deploy
