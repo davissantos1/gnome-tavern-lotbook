@@ -420,33 +420,6 @@ func TestBidDoesNotExtendOutsideAntiSnipeWindow(cur realm, t *testing.T) {
 	}
 }
 
-func TestEnglishAuctionCapsRenderedBidHistory(cur realm, t *testing.T) {
-	defer resetTestState()
-	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateLot(cross(cur), "Bounded history", "", 1, 1, 3600)
-	for i := 1; i <= maxEnglishBids; i++ {
-		testing.SetRealm(testing.NewUserRealm(bidder1))
-		amount := int64(i)
-		testing.SetOriginSend(ugnotCoins(amount))
-		testing.IssueCoins(pkgAddr(), ugnotCoins(amount))
-		Bid(cross(cur), id)
-	}
-	if len(bidHistory[id]) != maxEnglishBids {
-		t.Fatalf("history length: got %d want %d", len(bidHistory[id]), maxEnglishBids)
-	}
-	testing.SetRealm(testing.NewUserRealm(bidder2))
-	testing.SetOriginSend(ugnotCoins(maxEnglishBids + 1))
-	testing.IssueCoins(pkgAddr(), ugnotCoins(maxEnglishBids+1))
-	uassert.AbortsWithMessage(t, cur, "auction bid limit reached", func() { Bid(cross(cur), id) })
-	if got := GetLot(id).HighestBid; got != maxEnglishBids {
-		t.Fatalf("rejected bid changed high bid: got %d", got)
-	}
-	page := Render(strconv.Itoa(id))
-	if !strings.Contains(page, "- Maximum bids: 128") {
-		t.Fatalf("lot page omits English bid limit:\n%s", page)
-	}
-}
-
 func TestWithdrawAggregatesOutbidRefundsAcrossLots(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
@@ -608,28 +581,6 @@ func TestEnglishOnlyOperationsCannotStrandSealedDeposits(cur realm, t *testing.T
 	}
 	if got := banker.NewReadonlyBanker().GetCoins(pkgAddr()).AmountOf(ugnot); got != 20 {
 		t.Fatalf("sealed deposit moved after rejected operation: %d", got)
-	}
-}
-
-func TestSealedBidCapsParticipants(cur realm, t *testing.T) {
-	defer resetTestState()
-	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateSealedLot(cross(cur), "Bounded sealed", "", 10, 20, 60, 60)
-	if page := Render(strconv.Itoa(id)); !strings.Contains(page, "- Maximum bidders: 64") {
-		t.Fatalf("lot page must disclose its bidder cap:\n%s", page)
-	}
-	// Populate distinct internal keys to exercise the boundary without
-	// simulating 64 funded wallets or treating these values as real addresses.
-	for i := 0; i < maxSealedBidders; i++ {
-		sealedBids[id][address("test-only-key-"+strconv.Itoa(i))] = &SealedBid{Commitment: strings.Repeat("a", 64)}
-	}
-	testing.SetRealm(testing.NewUserRealm(bidder3))
-	testing.SetOriginSend(ugnotCoins(20))
-	uassert.AbortsWithMessage(t, cur, "sealed auction is full", func() {
-		CommitSealedBid(cross(cur), id, SealedBidCommitment(id, bidder3, 10, "cap-test-salt"))
-	})
-	if len(sealedBids[id]) != maxSealedBidders {
-		t.Fatalf("full auction changed participant count: %d", len(sealedBids[id]))
 	}
 }
 

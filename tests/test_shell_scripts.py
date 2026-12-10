@@ -200,6 +200,18 @@ class ShellScriptTests(unittest.TestCase):
         self.assertIn(f'module = "gno.land/r/{VALID_ADDR}/lotbook"', gnomod[0])
         self.assertNotIn("fake-pass", self.stub_log.read_text(encoding="utf-8"))
 
+    def test_deploy_accepts_the_real_balance_output(self):
+        # gnokey prints "height: 0" on successful queries too (seen on Onyx 2026-12-10).
+        self.prepare_deploy(balance_output='height: 0\ndata: "100000000ugnot"')
+        r = self.run_script("deploy_onyx.sh", stdin="1005000\nsim\n")
+        self.assertIn("confirmação não recebida", r.stderr)
+        self.assertNotIn("não confirmado", r.stderr)
+
+    def test_deploy_points_to_the_onyx_web_page(self):
+        text = (REPO_ROOT / "scripts" / "deploy_onyx.sh").read_text(encoding="utf-8")
+        self.assertIn("https://onyx.testnets.gno.land/r/", text)
+        self.assertNotIn("latest.testnets.gno.land", text)
+
     # -- gen_testnet_key.sh ---------------------------------------------
     def test_gen_key_reuses_existing_key(self):
         self.stub(
