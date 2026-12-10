@@ -18,13 +18,8 @@ const ugnot = "ugnot"
 const antiSnipeWindowSec int64 = 120
 const antiSnipeExtensionSec int64 = 120
 
-// A sealed settlement scans all commitments twice; cap participation so one
-// auction cannot grow into an unbounded settlement transaction.
-const maxSealedBidders = 64
-
-// English bid history is rendered in full; cap it to bound stored state growth
-// and the work required to render a lot page.
-const maxEnglishBids = 128
+const historyWindow = 128
+const catalogPageSize = 50
 
 const (
 	statusOpen      = "open"
@@ -35,8 +30,7 @@ const (
 	auctionSealed   = "sealed-bid"
 )
 
-// Lot is a single English auction denominated in ugnot.
-// The winning bid is escrowed in this realm until Settle or, if outbid, Withdraw.
+// Lot is an auction denominated in ugnot.
 type Lot struct {
 	ID            int
 	Seller        address
@@ -52,6 +46,7 @@ type Lot struct {
 	CommitEndsAt  int64
 	RevealEndsAt  int64
 	Deposit       int64
+	RevealedCount int
 }
 
 type SealedBid struct {
@@ -69,6 +64,7 @@ type BidRecord struct {
 }
 
 var (
+	realmPath  string
 	nextID     int
 	lots       map[int]*Lot
 	pending    map[address]int64
@@ -77,6 +73,7 @@ var (
 )
 
 func init() {
+	realmPath = strings.TrimPrefix(unsafe.CurrentRealm().PkgPath(), "gno.land")
 	nextID = 1
 	lots = make(map[int]*Lot)
 	pending = make(map[address]int64)
@@ -219,9 +216,6 @@ func CommitSealedBid(cur realm, lotID int, commitment string) {
 	if sealedBids[lotID][caller] != nil {
 		panic("commitment already exists")
 	}
-	if len(sealedBids[lotID]) >= maxSealedBidders {
-		panic("sealed auction is full")
-	}
 	sealedBids[lotID][caller] = &SealedBid{Commitment: commitment}
 }
 
@@ -253,12 +247,22 @@ func RevealSealedBid(cur realm, lotID int, amount int64, salt string) {
 	if SealedBidCommitment(lotID, caller, amount, salt) != entry.Commitment {
 		panic("commitment mismatch")
 	}
+	if amount >= lot.Reserve && (amount > lot.HighestBid || (amount == lot.HighestBid && caller.String() < lot.HighestBidder.String())) {
+		if lot.HighestBidder != "" {
+			addPending(lot.HighestBidder, lot.Deposit)
+		}
+		lot.HighestBid = amount
+		lot.HighestBidder = caller
+	} else {
+		addPending(caller, lot.Deposit)
+	}
 	entry.Revealed = true
 	entry.Amount = amount
+	lot.RevealedCount++
 }
 
-// SettleSealedLot refunds revealed bidders, pays the highest valid bid and
-// transfers unrevealed deposits to the seller as the non-reveal slash.
+// SettleSealedLot credits the winner's change and pays the seller the winning
+// bid and the deposits forfeited by bidders who did not reveal.
 func SettleSealedLot(cur realm, lotID int) {
 	prev := cur.Previous()
 	_ = requireUser(prev.IsUserCall(), prev.Address())
@@ -272,50 +276,25 @@ func SettleSealedLot(cur realm, lotID int) {
 	if time.Now().Unix() < lot.RevealEndsAt {
 		panic("reveal phase still open")
 	}
-	var winner address
-	var winningBid int64
-	var slashTotal int64
-	for bidder, entry := range sealedBids[lotID] {
-		if !entry.Revealed {
-			if slashTotal > int64(^uint64(0)>>1)-lot.Deposit {
-				panic("slash total overflow")
-			}
-			slashTotal += lot.Deposit
-			continue
-		}
-		if entry.Amount < lot.Reserve {
-			continue
-		}
-		if entry.Amount > winningBid || (entry.Amount == winningBid && entry.Amount > 0 && bidder.String() < winner.String()) {
-			winner = bidder
-			winningBid = entry.Amount
-		}
-	}
+	unrevealed := int64(len(sealedBids[lotID]) - lot.RevealedCount)
 	maxInt64 := int64(^uint64(0) >> 1)
-	if winningBid > maxInt64-slashTotal {
+	if unrevealed > maxInt64/lot.Deposit {
+		panic("slash total overflow")
+	}
+	slashTotal := lot.Deposit * unrevealed
+	if lot.HighestBid > maxInt64-slashTotal {
 		panic("settlement total overflow")
 	}
-	lot.HighestBid = winningBid
-	lot.HighestBidder = winner
-	lot.Status = statusSettled
-	for bidder, entry := range sealedBids[lotID] {
-		if entry.Revealed {
-			refund := lot.Deposit
-			if bidder == winner {
-				refund -= winningBid
-			}
-			if refund > 0 {
-				addPending(bidder, refund)
-			}
-		}
+	if lot.HighestBidder != "" {
+		addPending(lot.HighestBidder, lot.Deposit-lot.HighestBid)
+		lot.Status = statusSettled
+	} else {
+		lot.Status = statusUnsold
 	}
-	payout := slashTotal + winningBid
+	payout := slashTotal + lot.HighestBid
 	if payout > 0 {
 		bk := banker.NewBanker(banker.BankerTypeRealmSend, cur)
 		bk.SendCoins(cur.Address(), lot.Seller, chain.NewCoins(chain.NewCoin(ugnot, payout)))
-	}
-	if winner == "" {
-		lot.Status = statusUnsold
 	}
 }
 
@@ -345,9 +324,6 @@ func Bid(cur realm, lotID int) {
 	if sent <= 0 {
 		panic("bid must send ugnot")
 	}
-	if len(bidHistory[lotID]) >= maxEnglishBids {
-		panic("auction bid limit reached")
-	}
 	minBid := lot.Reserve
 	if lot.HighestBid > 0 {
 		minBid = lot.HighestBid + lot.Increment
@@ -367,7 +343,12 @@ func Bid(cur realm, lotID int) {
 	}
 	lot.HighestBid = sent
 	lot.HighestBidder = caller
-	bidHistory[lotID] = append(bidHistory[lotID], BidRecord{Bidder: caller, Amount: sent, At: now})
+	history := bidHistory[lotID]
+	if len(history) >= historyWindow {
+		copy(history, history[len(history)-historyWindow+1:])
+		history = history[:historyWindow-1]
+	}
+	bidHistory[lotID] = append(history, BidRecord{Bidder: caller, Amount: sent, At: now})
 }
 
 // Withdraw pays out accumulated refunds (outbid bids, or an unsold high bid).
@@ -471,11 +452,18 @@ func escapeMarkdownText(value string) string {
 	).Replace(value)
 }
 
-// Render is the gnoweb page: catalog at "/", lot detail at "/1" or "/lot/1".
+// Render serves the catalog, older catalog pages, and lot details.
 func Render(path string) string {
 	path = strings.Trim(path, "/")
 	if path == "" || path == "catalog" {
-		return renderCatalog()
+		return renderCatalog(1)
+	}
+	if strings.HasPrefix(path, "page/") {
+		page, err := strconv.Atoi(strings.TrimPrefix(path, "page/"))
+		if err != nil || page < 1 {
+			return "Lotbook: invalid catalog page."
+		}
+		return renderCatalog(page)
 	}
 	if strings.HasPrefix(path, "lot/") {
 		path = strings.TrimPrefix(path, "lot/")
@@ -491,7 +479,12 @@ func Render(path string) string {
 	return renderLot(lot)
 }
 
-func renderCatalog() string {
+func renderCatalog(page int) string {
+	lastID := nextID - 1
+	if page > 1 && (lastID == 0 || page-1 > (lastID-1)/catalogPageSize) {
+		return "Lotbook: catalog page not found."
+	}
+	start := lastID - (page-1)*catalogPageSize
 	var b strings.Builder
 	b.WriteString("# Lotbook\n\n")
 	b.WriteString("On-chain auctions in ugnot: English bidding or sealed commit-reveal. Open a lot, follow its rules, and withdraw available refunds.\n\n")
@@ -501,14 +494,16 @@ func renderCatalog() string {
 	}
 	b.WriteString("| ID | Title | Auction | Status | Reserve | High bid | Ends (UTC) |\n")
 	b.WriteString("| --- | --- | --- | --- | --- | --- | --- |\n")
-	for id := 1; id < nextID; id++ {
+	for id := start; id > 0 && start-id < catalogPageSize; id-- {
 		lot := lots[id]
 		if lot == nil {
 			continue
 		}
 		b.WriteString("| [")
 		b.WriteString(strconv.Itoa(lot.ID))
-		b.WriteString("](/lot/")
+		b.WriteString("](")
+		b.WriteString(realmPath)
+		b.WriteString(":lot/")
 		b.WriteString(strconv.Itoa(lot.ID))
 		b.WriteString(") | ")
 		b.WriteString(escapeMarkdownText(lot.Title))
@@ -519,7 +514,7 @@ func renderCatalog() string {
 		b.WriteString(" | ")
 		b.WriteString(formatUgnot(lot.Reserve))
 		b.WriteString(" | ")
-		if lot.HighestBid > 0 {
+		if lot.HighestBid > 0 && (lot.AuctionType == auctionEnglish || time.Now().Unix() >= lot.CommitEndsAt) {
 			b.WriteString(formatUgnot(lot.HighestBid))
 		} else {
 			b.WriteString("—")
@@ -527,6 +522,9 @@ func renderCatalog() string {
 		b.WriteString(" | ")
 		b.WriteString(formatTime(lot.EndsAt))
 		b.WriteString(" |\n")
+	}
+	if start > catalogPageSize {
+		b.WriteString("\n[next page](" + realmPath + ":page/" + strconv.Itoa(page+1) + ")\n")
 	}
 	return b.String()
 }
@@ -552,10 +550,6 @@ func renderLot(lot *Lot) string {
 	b.WriteString(formatUgnot(lot.Reserve))
 	b.WriteString("\n- Increment: ")
 	b.WriteString(formatUgnot(lot.Increment))
-	if lot.AuctionType == auctionEnglish {
-		b.WriteString("\n- Maximum bids: ")
-		b.WriteString(strconv.Itoa(maxEnglishBids))
-	}
 	b.WriteString("\n- Ends: ")
 	b.WriteString(formatTime(lot.EndsAt))
 	if lot.AuctionType == auctionSealed {
@@ -565,8 +559,6 @@ func renderLot(lot *Lot) string {
 		b.WriteString(formatTime(lot.RevealEndsAt))
 		b.WriteString("\n- Fixed bidder deposit: ")
 		b.WriteString(formatUgnot(lot.Deposit))
-		b.WriteString("\n- Maximum bidders: ")
-		b.WriteString(strconv.Itoa(maxSealedBidders))
 		b.WriteString("\n- Rule: unrevealed deposits are forfeited to the seller; revealed non-winners, including bids below reserve, can withdraw their deposit.")
 		if lot.Status != statusOpen {
 			b.WriteString("\n- Phase: complete")
@@ -578,44 +570,27 @@ func renderLot(lot *Lot) string {
 			b.WriteString("\n- Phase: settlement")
 		}
 		if time.Now().Unix() >= lot.RevealEndsAt {
-			var committedCount int
-			var revealedCount int
-			for _, entry := range sealedBids[lot.ID] {
-				committedCount++
-				if entry.Revealed {
-					revealedCount++
-				}
-			}
+			committedCount := len(sealedBids[lot.ID])
 			b.WriteString("\n\n## Seller summary")
 			b.WriteString("\n- Commitments: ")
 			b.WriteString(strconv.Itoa(committedCount))
 			b.WriteString("\n- Revealed bids: ")
-			b.WriteString(strconv.Itoa(revealedCount))
+			b.WriteString(strconv.Itoa(lot.RevealedCount))
 			b.WriteString("\n- Forfeited deposits: ")
-			b.WriteString(strconv.Itoa(committedCount - revealedCount))
+			b.WriteString(strconv.Itoa(committedCount - lot.RevealedCount))
 		}
 	}
 	b.WriteString("\n- Highest bid: ")
 	if lot.AuctionType == auctionSealed {
 		if time.Now().Unix() < lot.CommitEndsAt {
 			b.WriteString("hidden during commit phase")
+		} else if lot.HighestBid > 0 {
+			b.WriteString(formatUgnot(lot.HighestBid))
+			b.WriteString(" (highest revealed) by `")
+			b.WriteString(lot.HighestBidder.String())
+			b.WriteString("`")
 		} else {
-			var shownWinner address
-			var shownBid int64
-			for bidder, entry := range sealedBids[lot.ID] {
-				if entry.Revealed && entry.Amount >= lot.Reserve && (entry.Amount > shownBid || (entry.Amount == shownBid && entry.Amount > 0 && bidder.String() < shownWinner.String())) {
-					shownWinner = bidder
-					shownBid = entry.Amount
-				}
-			}
-			if shownBid > 0 {
-				b.WriteString(formatUgnot(shownBid))
-				b.WriteString(" (highest revealed) by `")
-				b.WriteString(shownWinner.String())
-				b.WriteString("`")
-			} else {
-				b.WriteString("no valid reveals yet")
-			}
+			b.WriteString("no valid reveals yet")
 		}
 	} else if lot.HighestBid > 0 {
 		b.WriteString(formatUgnot(lot.HighestBid))
@@ -627,8 +602,11 @@ func renderLot(lot *Lot) string {
 	}
 	if lot.AuctionType == auctionEnglish {
 		bids := bidHistory[lot.ID]
+		if len(bids) > historyWindow {
+			bids = bids[len(bids)-historyWindow:]
+		}
 		if len(bids) > 0 {
-			b.WriteString("\n\n## Bid history\n\n| Time (UTC) | Bidder | Amount |\n| --- | --- | --- |\n")
+			b.WriteString("\n\n## Bid history\n\nShowing the latest " + strconv.Itoa(historyWindow) + " bids.\n\n| Time (UTC) | Bidder | Amount |\n| --- | --- | --- |\n")
 			for _, bid := range bids {
 				b.WriteString("| ")
 				b.WriteString(formatTime(bid.At))
@@ -640,6 +618,6 @@ func renderLot(lot *Lot) string {
 			}
 		}
 	}
-	b.WriteString("\n\n[Back to catalog](/)\n")
+	b.WriteString("\n\n[Back to catalog](" + realmPath + ")\n")
 	return b.String()
 }

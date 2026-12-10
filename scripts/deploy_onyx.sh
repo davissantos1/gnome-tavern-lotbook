@@ -45,7 +45,8 @@ balance_result="$(gnokey query "bank/balances/$address" -remote "$RPC" 2>&1)" ||
   echo "consulta de saldo falhou; deploy cancelado" >&2
   exit 1
 }
-if [[ -z "$balance_result" || "$balance_result" == *'data: ""'* || "$balance_result" == *'height: 0'* ]]; then
+ugnot_amount='(^|[[:space:]",])[0-9]+ugnot($|[[:space:]",])'
+if [[ "$balance_result" == *'data: ""'* || ! "$balance_result" =~ $ugnot_amount ]]; then
   echo "saldo ugnot não confirmado pela RPC; deploy cancelado" >&2
   exit 1
 fi
@@ -84,4 +85,4 @@ tr -d '\n' < "$PASS_FILE" | gnokey maketx addpkg \
   -insecure-password-stdin \
   "$KEY_NAME"
 
-echo "addpkg enviado. Após alguns segundos, verifique o Render em: https://latest.testnets.gno.land/r/${address}/lotbook"
+echo "addpkg enviado. Após alguns segundos, verifique o Render em: https://onyx.testnets.gno.land/r/${address}/lotbook"
