@@ -514,7 +514,7 @@ func renderCatalog(page int) string {
 		b.WriteString(" | ")
 		b.WriteString(formatUgnot(lot.Reserve))
 		b.WriteString(" | ")
-		if lot.HighestBid > 0 && (lot.AuctionType == auctionEnglish || time.Now().Unix() >= lot.CommitEndsAt) {
+		if lot.HighestBid > 0 { // sealed bids stay at zero until the first reveal
 			b.WriteString(formatUgnot(lot.HighestBid))
 		} else {
 			b.WriteString("—")
@@ -602,9 +602,6 @@ func renderLot(lot *Lot) string {
 	}
 	if lot.AuctionType == auctionEnglish {
 		bids := bidHistory[lot.ID]
-		if len(bids) > historyWindow {
-			bids = bids[len(bids)-historyWindow:]
-		}
 		if len(bids) > 0 {
 			b.WriteString("\n\n## Bid history\n\nShowing the latest " + strconv.Itoa(historyWindow) + " bids.\n\n| Time (UTC) | Bidder | Amount |\n| --- | --- | --- |\n")
 			for _, bid := range bids {

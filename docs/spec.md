@@ -10,6 +10,9 @@ The [recorded contest rules](../REGRAS_OFICIAIS.md) cite DoraHacks on 2026-11-23
 | A2 | Sealed commitments bind lot, bidder, amount and salt. Reveal enforces its window and only an eligible bid can win. A correctly revealed positive below-reserve bid within the deposit cap is refundable. | `make test` runs commit/reveal, tie-break and below-reserve settlement tests. |
 | A3 | English entry points reject sealed lots; settlement and withdrawal cannot pay twice. | `make test` runs type isolation and repeat-call regressions. |
 | A4 | Catalog and detail encode lot text and enforce title and description input limits of 120 and 2,000 bytes. | `make test` runs output and byte-boundary regressions. |
+| A6 | No number of earlier bids or commitments can block a new English bid or sealed commitment; settlement does not iterate over bidders. | `make test` (`lotbook_limits_test.gno`). |
+| A7 | The catalog renders at most 50 lots per page, newest first, and every link stays inside the realm. | `make test`; `make smoke`. |
+| A8 | `addpkg` and one English and one sealed auction succeed as real transactions within the deploy script limits, leaving no ugnot in the realm. | `make smoke` (local node). |
 | A5 | Organizer can open the Onyx realm, public source and working demo video. | Davi records the deployed package URL, transaction hash, repository and video URLs before submission. |
 
 Mainnet deployment, fiat payments, item delivery, and custody of user wallet keys are outside scope.

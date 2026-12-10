@@ -5,6 +5,7 @@ Deploys the realm with the exact limits of deploy_onyx.sh, runs one English and 
 sealed auction, and checks balances, refunds and rendered links.
 """
 import hashlib
+import http.client
 import os
 import re
 import secrets
@@ -13,12 +14,10 @@ import signal
 import subprocess
 import tempfile
 import time
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RPC = "127.0.0.1:26657"
-WEB = "http://127.0.0.1:8888"
 FUNDS = 10_000_000_000
 ENV = dict(os.environ, PATH=f"{Path.home()}/.gno/bin:{os.environ['PATH']}",
            GNOROOT=os.environ.get("GNOROOT", f"{Path.home()}/.gno/src"))
@@ -96,8 +95,16 @@ class Chain:
 
 
 def fetch(path):
-    with urllib.request.urlopen(WEB + path, timeout=30) as response:
+    """GET from the local gnoweb only; the host is fixed."""
+    connection = http.client.HTTPConnection("127.0.0.1", 8888, timeout=30)
+    try:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        if response.status != 200:
+            raise OSError(f"GET {path}: HTTP {response.status}")
         return response.read().decode()
+    finally:
+        connection.close()
 
 
 def expect(label, actual, wanted):

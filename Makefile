@@ -1,7 +1,7 @@
 # Common entry points. Fill in per-language commands.
 .DEFAULT_GOAL := help
 
-.PHONY: help setup test lint fmt audit security secrets sbom mutation review dossie juiz gate gate-report review-pack hooks ci build deploy eval
+.PHONY: help smoke setup test lint fmt audit security secrets sbom mutation review dossie juiz gate gate-report review-pack hooks ci build deploy eval
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-10s %s\n", $$1, $$2}'
@@ -21,8 +21,9 @@ lint: ## Run linters / type checks
 fmt: ## Auto-format the code
 	@echo "TODO: run formatter"
 
-audit: ## Audit dependencies for known vulnerabilities
-	@echo "TODO: run dependency audit"
+audit: ## No third-party packages: fail if a dependency manifest appears without an audit step
+	@test -z "$$(git ls-files package.json requirements.txt pyproject.toml go.mod)" || { echo "dependency manifest found: add an audit step"; exit 1; }
+	@echo "no third-party dependency manifests; realm imports only the Gno standard library"
 
 # dist/PLACEHOLDER below makes upload-artifact/download-artifact round-trip in
 # cd.yml work out of the box; delete it once build produces a real artifact.
@@ -46,8 +47,11 @@ sbom: ## Generate an SBOM into dist/sbom.json (needs syft)
 	@mkdir -p dist
 	syft dir:. -o cyclonedx-json=dist/sbom.json
 
-mutation: ## Mutation testing on critical modules listed in docs/criticos.txt (N3, goal >=80% killed)
-	$${WORK_ROOT:-/home/davi/Work}/Brain/Tools/Mutacao_Noite.sh . --horas 2
+mutation: ## Mutation testing of the Gno realm (N3, goal >=80% killed)
+	python3 -B scripts/mutate_realm.py
+
+smoke: ## End-to-end transactions on a throwaway local gnodev node (~4 min)
+	python3 -B scripts/smoke_local.py
 
 review: ## Cross-review: make review CONSTRUTOR=codex REVISOR=agy MARCO=m1 [FRIA=--fria]
 	$${WORK_ROOT:-/home/davi/Work}/Brain/Tools/Revisao_Cruzada.sh --construtor $(CONSTRUTOR) --revisor $(REVISOR) $(FRIA) . $(MARCO)

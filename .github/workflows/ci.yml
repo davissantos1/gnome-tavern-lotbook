@@ -19,7 +19,7 @@ jobs:
     # (Settings > Actions > Runners > New self-hosted runner)
     runs-on: [self-hosted, linux]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # TODO: set up the language toolchain, e.g.
       # - uses: actions/setup-python@v5
