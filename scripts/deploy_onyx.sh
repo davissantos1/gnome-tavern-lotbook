@@ -68,10 +68,12 @@ if [[ "$confirmation" != "DEPLOY LOTBOOK ONYX" ]]; then
   exit 1
 fi
 
+mkdir -p .tmp
 stage_dir="$(mktemp -d .tmp/onyx-lotbook.XXXXXX)"
 cleanup() { rm -rf "$stage_dir"; }
 trap cleanup EXIT
-cp -R "$SRC_DIR/." "$stage_dir/"
+# Only the realm source goes on-chain; test files would add storage cost and test-only imports.
+find "$SRC_DIR" -maxdepth 1 -name '*.gno' ! -name '*_test.gno' -exec cp {} "$stage_dir/" \;
 cat > "$stage_dir/gnomod.toml" <<EOF
 module = "$pkgpath"
 gno = "0.9"

@@ -186,7 +186,9 @@ def main():
         chain.address["realm"] = package_address(pkg)
         package = Path(home) / "pkg"
         package.mkdir()
-        shutil.copy(ROOT / "realms" / "lotbook" / "lotbook.gno", package)
+        for source in (ROOT / "realms" / "lotbook").glob("*.gno"):
+            if not source.name.endswith("_test.gno"):  # same file set as deploy_onyx.sh
+                shutil.copy(source, package)
         (package / "gnomod.toml").write_text(f'module = "{pkg}"\ngno = "0.9"\n', encoding="utf-8")
         empty = Path(home) / "workspace"
         empty.mkdir()

@@ -178,8 +178,11 @@ class ShellScriptTests(unittest.TestCase):
             '  prev=""\n'
             '  for a in "$@"; do [[ "$prev" == "-pkgdir" ]] && pkgdir="$a"; prev="$a"; done\n'
             '  printf "gnomod=%s\\n" "$(cat "$pkgdir/gnomod.toml")" >> "$STUB_LOG"\n'
+            '  printf "staged=%s\\n" "$(ls "$pkgdir" | tr "\\n" " ")" >> "$STUB_LOG"\n'
             'fi\n',
         )
+        (self.root / "realms" / "lotbook" / "lotbook_test.gno").write_text("package lotbook\n", encoding="utf-8")
+        shutil.rmtree(self.root / ".tmp")  # a fresh clone has no .tmp directory
         r = self.run_script("deploy_onyx.sh", stdin="4050000\nDEPLOY LOTBOOK ONYX\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         lines = self.log_lines()
@@ -199,6 +202,7 @@ class ShellScriptTests(unittest.TestCase):
         gnomod = [ln for ln in lines if ln.startswith("gnomod=")]
         self.assertEqual(len(gnomod), 1)
         self.assertIn(f'module = "gno.land/r/{VALID_ADDR}/lotbook"', gnomod[0])
+        self.assertIn("staged=gnomod.toml lotbook.gno ", lines)
         self.assertNotIn("fake-pass", self.stub_log.read_text(encoding="utf-8"))
 
     def test_deploy_accepts_the_real_balance_output(self):
