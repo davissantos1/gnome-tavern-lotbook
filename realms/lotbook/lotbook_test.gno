@@ -52,8 +52,38 @@ func TestCreateAndRender(cur realm, t *testing.T) {
 		t.Fatalf("catalog missing lot:\n%s", page)
 	}
 	detail := Render("1")
-	if !strings.Contains(detail, "Used tractor") || !strings.Contains(detail, seller.String()) {
+	if !strings.Contains(detail, "Used tractor") || !strings.Contains(detail, seller.String()) || !strings.Contains(detail, "Highest bid: none yet") {
 		t.Fatalf("detail missing fields:\n%s", detail)
+	}
+}
+
+func TestCreateLotsAssignMonotonicIds(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	first := CreateLot(cross(cur), "First ID", "", 1, 1, 60)
+	second := CreateLot(cross(cur), "Second ID", "", 1, 1, 60)
+	if first != 1 || second != 2 {
+		t.Fatalf("lot IDs are not monotonic: got %d then %d", first, second)
+	}
+}
+
+func TestDeadlineOverflowGuardAllowsExactMaximum(cur realm, t *testing.T) {
+	maxInt64 := int64(^uint64(0) >> 1)
+	if deadline, ok := checkedDeadline(10, maxInt64-10); !ok || deadline != maxInt64 {
+		t.Fatalf("deadline exactly at max int64 must be accepted, got %d valid=%t", deadline, ok)
+	}
+	if _, ok := checkedDeadline(10, maxInt64-9); ok {
+		t.Fatal("deadline beyond max int64 must be rejected")
+	}
+}
+
+func TestAntiSnipeWindowIncludesExactBoundary(cur realm, t *testing.T) {
+	now := int64(100)
+	if !withinAntiSnipeWindow(now, now+antiSnipeWindowSec) {
+		t.Fatal("bid exactly at anti-snipe boundary must extend the auction")
+	}
+	if withinAntiSnipeWindow(now, now+antiSnipeWindowSec+1) {
+		t.Fatal("bid one second outside the anti-snipe window must not extend")
 	}
 }
 
@@ -341,6 +371,25 @@ func TestSettleClosesExpiredLotWithoutBids(cur realm, t *testing.T) {
 	Settle(cross(cur), id)
 	if GetLot(id).Status != statusUnsold {
 		t.Fatalf("expected unsold")
+	}
+}
+
+func TestSettlePaysBidExactlyAtReserve(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "Exact reserve", "", 10, 1, 3600)
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(10))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(10))
+	Bid(cross(cur), id)
+	lots[id].EndsAt = time.Now().Unix() - 1
+	testing.SetRealm(testing.NewUserRealm(seller))
+	Settle(cross(cur), id)
+	if GetLot(id).Status != statusSettled {
+		t.Fatalf("bid exactly at reserve should settle, got %s", GetLot(id).Status)
+	}
+	if got := banker.NewReadonlyBanker().GetCoins(seller).AmountOf(ugnot); got != 10 {
+		t.Fatalf("seller payout at exact reserve: got %d want 10", got)
 	}
 }
 
@@ -642,6 +691,43 @@ func TestSealedSettlementCannotPayTwice(cur realm, t *testing.T) {
 	}
 }
 
+func TestSealedSettlementAllowsExactMaximumPayout(cur realm, t *testing.T) {
+	defer resetTestState()
+	maxInt64 := int64(^uint64(0) >> 1)
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateSealedLot(cross(cur), "Maximum payout", "", 1, 1, 60, 60)
+	lots[id].RevealEndsAt = time.Now().Unix() - 1
+	lots[id].HighestBid = maxInt64
+	testing.IssueCoins(pkgAddr(), ugnotCoins(maxInt64))
+	SettleSealedLot(cross(cur), id)
+	if GetLot(id).Status != statusUnsold {
+		t.Fatalf("lot without winner should be unsold, got %s", GetLot(id).Status)
+	}
+	if got := banker.NewReadonlyBanker().GetCoins(seller).AmountOf(ugnot); got != maxInt64 {
+		t.Fatalf("maximum payout: got %d want %d", got, maxInt64)
+	}
+}
+
+func TestSealedSettlementRejectsPayoutOverflowWithoutChangingState(cur realm, t *testing.T) {
+	defer resetTestState()
+	maxInt64 := int64(^uint64(0) >> 1)
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateSealedLot(cross(cur), "Payout overflow", "", 1, 1, 60, 60)
+	lots[id].RevealEndsAt = time.Now().Unix() - 1
+	lots[id].HighestBid = maxInt64
+	sealedBids[id][bidder1] = &SealedBid{}
+	testing.IssueCoins(pkgAddr(), ugnotCoins(maxInt64))
+	uassert.AbortsWithMessage(t, cur, "settlement total overflow", func() {
+		SettleSealedLot(cross(cur), id)
+	})
+	if GetLot(id).Status != statusOpen {
+		t.Fatalf("overflowing settlement changed status to %s", GetLot(id).Status)
+	}
+	if got := banker.NewReadonlyBanker().GetCoins(seller).AmountOf(ugnot); got != 0 {
+		t.Fatalf("overflowing settlement paid %d ugnot", got)
+	}
+}
+
 func TestSealedBidTieBreakIsDeterministic(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
@@ -699,6 +785,25 @@ func TestRenderEscapesHTMLDelimiters(cur realm, t *testing.T) {
 	if !strings.Contains(Render(""), "&lt;b&gt;title&lt;/b&gt;") ||
 		!strings.Contains(Render(strconv.Itoa(id)), "&lt;i&gt;description&lt;/i&gt;") {
 		t.Fatal("HTML delimiters were not encoded as text")
+	}
+}
+
+func TestRenderEscapesTilde(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateLot(cross(cur), "Tool~test", "desc~with~tildes", 1, 1, 3600)
+	catalog := Render("")
+	detail := Render(strconv.Itoa(id))
+	// Tilde must be escaped so it does not form markdown strikethrough
+	// The catalog title and detail title/description must all be escaped.
+	if !strings.Contains(catalog, `Tool\~test`) {
+		t.Fatalf("catalog did not escape tilde in title:\n%s", catalog)
+	}
+	if !strings.Contains(detail, `\~test`) {
+		t.Fatalf("detail did not escape tilde in title:\n%s", detail)
+	}
+	if !strings.Contains(detail, `\~with\~tildes`) {
+		t.Fatalf("detail did not escape tildes in description:\n%s", detail)
 	}
 }
 

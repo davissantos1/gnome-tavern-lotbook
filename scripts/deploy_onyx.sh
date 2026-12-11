@@ -44,24 +44,40 @@ if [[ ! "$address" =~ ^g1[0-9a-z]+$ ]]; then
   exit 1
 fi
 pkgpath="gno.land/r/${address}/lotbook"
+mkdir -p .tmp
+exec 9>".tmp/deploy-onyx-${address}.lock"
+if ! flock -n 9; then
+  echo "another Lotbook Onyx deploy is active for this address" >&2
+  exit 1
+fi
 
 echo "Consultando o saldo público de $address na Onyx..."
 balance_result="$(gnokey query "bank/balances/$address" -remote "$RPC" 2>&1)" || {
   echo "consulta de saldo falhou; deploy cancelado" >&2
   exit 1
 }
-ugnot_amount='(^|[[:space:]",])[0-9]+ugnot($|[[:space:]",])'
-if [[ "$balance_result" == *'data: ""'* || ! "$balance_result" =~ $ugnot_amount ]]; then
+if [[ "$balance_result" == *'data: ""'* ]]; then
   echo "saldo ugnot não confirmado pela RPC; deploy cancelado" >&2
   exit 1
 fi
 printf '%s\n' "$balance_result"
-echo "Resposta da consulta recebida. Confirme no resultado acima/CLI que há ao menos ${REQUIRED_UGNOT} ugnot disponíveis (fee + depósito máximo)."
-read -r -p "Quantidade ugnot confirmada na carteira: " balance_ugnot
-if [[ ! "$balance_ugnot" =~ ^[0-9]+$ ]] || (( balance_ugnot < REQUIRED_UGNOT )); then
+# Extract ugnot amount from RPC response; handle formats like:
+#   data: "100000000ugnot"
+#   height: 0 (may appear alongside a valid balance)
+ugnot_extracted=''
+ugnot_amount='(^|[[:space:]",])[0-9]+ugnot($|[[:space:]",])'
+if [[ "$balance_result" =~ $ugnot_amount ]]; then
+  ugnot_extracted="${BASH_REMATCH[0]//[^0-9]/}"
+fi
+if [[ -z "$ugnot_extracted" ]]; then
+  echo "saldo ugnot não confirmado pela RPC; deploy cancelado" >&2
+  exit 1
+fi
+if (( 10#$ugnot_extracted < REQUIRED_UGNOT )); then
   echo "saldo abaixo do mínimo conservador de ${REQUIRED_UGNOT} ugnot; deploy cancelado" >&2
   exit 1
 fi
+echo "Saldo RPC confirmado: ${ugnot_extracted} ugnot (mínimo: ${REQUIRED_UGNOT})."
 read -r -p "Para transmitir addpkg para $pkgpath em $CHAIN_ID, digite DEPLOY LOTBOOK ONYX: " confirmation
 if [[ "$confirmation" != "DEPLOY LOTBOOK ONYX" ]]; then
   echo "confirmação não recebida; deploy cancelado" >&2
@@ -80,7 +96,7 @@ gno = "0.9"
 EOF
 
 echo "Transmitindo uma transação addpkg para $pkgpath..."
-tr -d '\n' < "$PASS_FILE" | gnokey maketx addpkg \
+gnokey maketx addpkg \
   -pkgpath "$pkgpath" \
   -pkgdir "$stage_dir" \
   -gas-fee "${GAS_FEE_UGNOT}ugnot" \
@@ -90,6 +106,6 @@ tr -d '\n' < "$PASS_FILE" | gnokey maketx addpkg \
   -remote "$RPC" \
   -home "$KEY_HOME" \
   -insecure-password-stdin \
-  "$KEY_NAME"
+  "$KEY_NAME" < "$PASS_FILE"
 
 echo "addpkg enviado. Após alguns segundos, verifique o Render em: https://onyx.testnets.gno.land/r/${address}/lotbook"

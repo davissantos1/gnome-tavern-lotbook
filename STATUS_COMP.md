@@ -1,7 +1,14 @@
 MELHOR_SCORE: no official numeric score is recorded. Local test evidence is in docs/STATUS.md.
-PROXIMO_PASSO: Davi obter e confirmar ≥1.005.000 ugnot via faucet; depois executar deploy guardado e conferir o Render na Onyx.
+PROXIMO_PASSO: Claude round 11 PASS was confirmed after fixing L1. Refresh event rules and eligibility; fund and verify Onyx; publish the repository/demo and submit Onyx before the 2026-12-15 22:00 BRT / 2026-12-16 01:00 UTC screening cutoff; if selected/funded, simulate and verify mainnet deployment, then update existing build Details before 2026-12-17 22:00 BRT / 2026-12-18 01:00 UTC. If not funded, obtain GNOT independently. Keep external release behind the rules, eligibility, and deployment gates.
 
 # Status — Gnome Tavern / Lotbook
+
+> Historical entries below report the evidence available on their dates. The 2026-12-11 update supersedes prior test totals, cap behavior, and unverified workflow claims; see `docs/STATUS.md` for current evidence. The package remains local-only and undeployed.
+
+### Historical and superseded — 2026-12-05 N3 snapshot
+
+- The 34/34 Gno total, single-open-review gate result, and statement that mutation testing was not applicable describe an earlier snapshot only. The current suite and mutation evidence are recorded in `docs/STATUS.md`.
+- The old 1,005,000 ugnot estimate is superseded; `scripts/deploy_onyx.sh` now requires 4,050,000 ugnot (50,000 fee plus 4,000,000 maximum deposit).
 
 - 24/11/2026 00:48 BRT — avanço de produto/documentação: ficha inglesa agora mostra histórico cronológico de lances (UTC, endereço e valor); commits sealed continuam ocultos durante a fase de commit. README convertido para inglês e atualizado com as decisões do sealed-bid. Gnoweb local `/r/dev/lotbook` respondeu HTTP 200. `scripts/dev.sh` passou a usar home gravável em `.tmp/gnodev-home` e filtra campo de chave de teste da saída do node. `OMP_NUM_THREADS=4 ./scripts/test.sh`: 22/22; `git diff --check` limpo.
 - 24/11/2026 00:54 BRT — revisão adversarial complementar: lances ingleses agora rejeitam transferências com denominações extras e os créditos de reembolso verificam overflow antes de somar. Dois testes novos cobrem transferência mista e overflow sem alteração do maior lance. `OMP_NUM_THREADS=4 ./scripts/test.sh`: 24/24; `git diff --check` limpo. README registra as regras de segurança. Sem deploy/transmissão; faucet Onyx ainda é pré-requisito manual.
@@ -36,3 +43,9 @@ PROXIMO_PASSO: Davi obter e confirmar ≥1.005.000 ugnot via faucet; depois exec
 ## Correction recorded 2026-11-25
 
 The archived 34/34 claims above are superseded for the reviewed snapshot. On 2026-11-25, `OMP_NUM_THREADS=4 GOMAXPROCS=4 ./scripts/test.sh` on the pre-fix worktree ran 30 tests and passed 30. After the review fixes, `make test` ran 35 Gno tests and 2 Python tests, all passing. The historical entries are retained as a log and do not establish a test total for the candidate package.
+
+## Verificação 25/11/2026 00:10 BRT — página oficial relida no Chrome (Claude)
+- Elegibilidade: mundial, 18+, só exclui jurisdições sancionadas (Cuba, Irã, Coreia do Norte, Síria, Crimeia/Donetsk/Luhansk); Brasil não está na lista. Pseudônimo permitido; KYC só para vencedores, até 22/12; W-8BEN pode ser exigido (não-US). Pago em GNOT (ou USDC); prêmio não transferível; reclamar em 30 dias.
+- Regra nova a respeitar: nome do projeto não pode começar com "Gno" nem sugerir ligação oficial. "Lotbook" está ok; não usar "Gnome Tavern" como nome do projeto.
+- Placar: 100 inscritos (Hackers 100); aba Builds mostra "organizer is reviewing Builds", então o número de envios NÃO é visível. Conta do Davi aparece inscrita (botão Unregister).
+- Organizador pode dar menos prêmios ou nenhum se faltarem envios qualificados. Testnet onyx-1 viva (bloco 1.389.625); saldo do endereço é 0, falta faucet.

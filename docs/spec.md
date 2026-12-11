@@ -2,7 +2,7 @@
 
 Lotbook is a Gno.land realm for sellers to create ugnot-denominated lots and bidders to participate in English or sealed-bid auctions. Gnoweb provides a read-only catalog and lot pages. Users sign state changes using a wallet or the CLI.
 
-The [recorded contest rules](../REGRAS_OFICIAIS.md) cite DoraHacks on 2026-11-23. The [2026-11-25 reread](../STATUS_COMP.md) records global entry for adults subject to sanctions exclusions, with Brazil outside the listed exclusions. The entry deadline recorded in the rules is 2026-12-18 01:00 UTC. A live Gno.land testnet deployment, public source, README, demo video, and short description are required. The rubric weights technical quality 40%, user appeal 20%, creativity 20%, and docs/demo 20%. The project record has no visible count of rival submissions, measured judging gap, or estimate supporting the protocol's 30% threshold. Eligibility and permission for reuse, AI assistance, and submission remain subject to Davi's review of the organizer's terms.
+The current event requirements and the 2026-12-11 mainnet update are recorded in [REGRAS_OFICIAIS.md](../REGRAS_OFICIAIS.md). The deadline is 2026-12-18 01:00 UTC. A working Onyx testnet deployment, a Gno.land mainnet deployment with its URL and package path at the top of the build Details, public source, README, working demo video, and short description are required. The rubric weights technical quality 40%, user appeal 20%, creativity 20%, and documentation/demo 20%. The package path is permanent on mainnet; only deploy after final review and a successful read-only estimate with confirmed funds. The project record has no measured judging gap or evidence supporting the protocol's 30% threshold. Recheck eligibility and full terms before release.
 
 | ID | Acceptance criterion | Verification |
 |---|---|---|
@@ -14,5 +14,6 @@ The [recorded contest rules](../REGRAS_OFICIAIS.md) cite DoraHacks on 2026-11-23
 | A7 | The catalog renders at most 50 lots per page, newest first, and every link stays inside the realm. | `make test`; `make smoke`. |
 | A8 | `addpkg` and one English and one sealed auction succeed as real transactions within the deploy script limits, leaving no ugnot in the realm. | `make smoke` (local node). |
 | A5 | Organizer can open the Onyx realm, public source and working demo video. | Davi records the deployed package URL, transaction hash, repository and video URLs before submission. |
+| A9 | The exact reviewed package is deployed at its permanent address-based path on mainnet; the build Details show the mainnet URL and package path. | Record the transaction hash and verify the live render and source after a successful `-simulate only` estimate and observed balance check. |
 
-Mainnet deployment, fiat payments, item delivery, and custody of user wallet keys are outside scope.
+Fiat payments, item delivery, and custody of user wallet keys are outside scope. Mainnet deployment is in scope as a contest requirement, but it is a permanent external action and remains gated on final Claude review, a fresh terms check, safe cost estimation, and sufficient observed balance.

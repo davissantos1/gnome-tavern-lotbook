@@ -10,7 +10,7 @@ Por que esta ideia, e não um token isolado, um CLI ou mais um counter:
 
 - O Davi é leiloeiro de ofício (Gama). Regras de reserva, incremento, escrow e liquidação saem com cara de produto, não de tutorial.
 - É original no ecossistema da Gno.land (não é outro GRC20 genérico).
-- Rende endereço únicos de verdade no uso, o que ajuda depois no prêmio de retenção (mainnet + 50/100 carteiras).
+- Supports genuine use by multiple wallet addresses; retention awards are discretionary and require live mainnet use and continued development.
 - O desenvolvimento e os testes rodam 100% no `gnodev` local, **sem faucet**. Isso evita a esculhambação de testnet que travou o Aevum.
 - O nome **Lotbook** não usa o prefixo "Gno".
 
@@ -36,7 +36,7 @@ O trabalho pesado de implementação entra no supervisor **depois do Even Realit
 5. **Deploy na testnet Onyx** — só com tokens no faucet (ver `DAVI_ACAO.md`). Script de `addpkg` sem imprimir chave. Link do gnoweb/Onyx no README.
 6. **Envio no DoraHacks** — somente o Davi, quando autorizar. Repo público, vídeo e descrição.
 
-Fora do escopo desta fase: mainnet, retenção, comunidade e KYC. Isso só entra se ganhar.
+O mainnet deployment is now a required release artifact under the organizer's 2026-12-11 update. It is permanent and must only proceed after the final Claude review, a fresh rule check, a successful `-simulate only` estimate, and verified deployer funds. Retention and community growth remain post-submission work; winner-only KYC is not part of the build package.
 
 ## Tokens e testnet
 

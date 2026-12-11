@@ -7,7 +7,8 @@ help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-10s %s\n", $$1, $$2}'
 
 setup: ## Install dependencies / tooling
-	@echo "TODO: install deps"
+	./scripts/setup_gno_ci.sh
+	./scripts/setup_gitleaks_ci.sh
 
 test: ## Run the test suite
 	python3 -B -m unittest discover -s tests
@@ -16,7 +17,10 @@ test: ## Run the test suite
 lint: ## Run linters / type checks
 	bash -n scripts/test.sh
 	bash -n scripts/deploy_onyx.sh
-	bash -ec 'source scripts/env.sh; gno fmt -diff realms/lotbook/lotbook.gno realms/lotbook/lotbook_test.gno'
+	bash -n scripts/deploy_mainnet.sh
+	bash -n scripts/setup_gno_ci.sh
+	bash -n scripts/setup_gitleaks_ci.sh
+	bash -ec 'source scripts/env.sh; gno fmt -diff realms/lotbook/*.gno'
 
 fmt: ## Auto-format the code
 	@echo "TODO: run formatter"

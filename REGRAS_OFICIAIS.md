@@ -1,92 +1,70 @@
-# Regras oficiais — Gnome Tavern (Gno.land)
+# Official rules summary — Gnome Tavern Hackathon
 
-Fonte: página do hackathon no DoraHacks, consultada em 23/11/2026 (America/Sao_Paulo):
-https://dorahacks.io/hackathon/gnome-tavern/detail
+**Source:** official DoraHacks event page, checked in the browser on 2026-12-11: <https://dorahacks.io/hackathon/gnome-tavern/detail>. The page contains an update dated December 11 requiring mainnet deployment. Recheck this page immediately before release because the organizer may change dates or awards.
 
-Docs do Gno.land usadas nesta pasta: [getting started](https://docs.gno.land/builders/getting-started), [gnodev](https://docs.gno.land/resources/gnodev), [redes](https://docs.gno.land/resources/gnoland-networks), [faucet](https://faucet.gno.land).
+**Organizer:** GnoLand (BVI) Limited. DoraHacks hosts the event but is not its sponsor. This is a global, online hackathon with no required theme.
 
-## O que é
+## Deadline and release timeline
 
-Hackathon global, online, organizado pela GnoLand (BVI) Limited e hospedado no DoraHacks (a DoraHacks só hospeda; não é patrocinadora). Não há tema obrigatório. Vale dApp, realm, ferramenta ou demo, desde que esteja implantado e funcionando na **testnet da Gno.land** e o código seja público.
+| Event | UTC | BRT (UTC−3) |
+|---|---:|---:|
+| Submissions opened | 2026-11-23 01:00 | 2026-11-22 22:00 |
+| Second and final GNOT deployment-funding batch cutoff for initial screening | 2026-12-16 01:00 | 2026-12-15 22:00 |
+| Second and final GNOT batch sent | 2026-12-16 13:00 | 2026-12-16 10:00 |
+| Submission deadline | 2026-12-18 01:00 | **2026-12-17 22:00** |
+| Judging | 2026-12-18 to 2026-12-21 | same dates |
+| Winners announced and contacted for KYC | 2026-12-21 | same date |
+| KYC deadline for winners | 2026-12-22 | same date |
+| Prize payments | 2026-12-23 to 2026-12-24 | same dates |
 
-Gno é um Go interpretado e determinístico. Realms (`gno.land/r/...`) são contratos com estado; packages (`gno.land/p/...`) são bibliotecas sem estado.
+## Submission requirements
 
-## Prazos (UTC na página; BRT = UTC−3)
+By the deadline, a build must have:
 
-| Marco | UTC | BRT (America/Sao_Paulo) |
-| --- | --- | --- |
-| Inscrições/envios abertos | 23/11/2026 01:00 | 22/11/2026 22:00 |
-| Encerramento dos envios | 18/12/2026 01:00 | **17/12/2026 22:00** |
-| Julgamento | 18 a 21/12/2026 | 18 a 21/12/2026 |
-| Vencedores anunciados e contato para KYC | 21/12/2026 | 21/12/2026 |
-| Prazo de KYC | 22/12/2026 | 22/12/2026 (atraso no pagamento se não completar) |
-| Pagamento dos prêmios | 23–24/12/2026 | 23–24/12/2026 |
+- A live Gno.land testnet deployment and link.
+- A live Gno.land mainnet deployment. Add the mainnet link and package path at the top of the build's Details.
+- A public repository containing a genuine Gno component, such as a realm or package.
+- A README explaining what the project does and how to use it.
+- A video showing the project working.
+- A short project description.
 
-Em 23/11/2026 a página listava 67 inscritos e 0 BUIDLs.
+Mockups, slides, concepts without deployed code, projects without a genuine Gno component, and duplicate, copied or mass-generated entries are ineligible. Project names cannot start with “Gno” or use branding that implies an official connection to Gno.land. **Lotbook** satisfies the naming rule.
 
-## O que a submissão precisa
+The newest build replaces an earlier one. The page says builds that did not receive GNOT may submit an improved version as a new build; only the newest submission is judged.
 
-- Deploy ao vivo na testnet da Gno.land, com o link
-- Repositório público
-- Componente Gno de verdade (realm ou package)
-- README explicando o que é e como usar
-- Vídeo de demo funcionando
-- Descrição curta do projeto
+## December 11 mainnet update and funding
 
-Não entra: mockup, slide ou conceito; código sem deploy; projeto sem componente Gno; entradas duplicadas, copiadas ou geradas em massa.
+The official update says the organizer completed an initial internal scoring and sent an initial batch of GNOT to the testnet deployer address for selected builds. Receiving that GNOT means a build passed initial screening and moved to core-team review. Selected teams must use the same key on mainnet, then add the mainnet link and realm/package path in the build Details by the submission deadline.
 
-**Nome:** é proibido usar o prefixo "Gno" ou qualquer marca que sugira vínculo oficial com a Gno.land. Quem usar pode ser desclassificado. O nome escolhido aqui é **Lotbook**.
+The page gives the selected-team update path as **My BUIDLs → build → Edit → Details**. Add the mainnet link and realm/package path at the top, then save before the deadline. It says an improved submission can be added as a new build if the first build did not receive GNOT; only the newest build is judged.
 
-## Trilhas (não são categorias excludentes)
+The organizer plans one more and final GNOT batch by 2026-12-16 13:00 UTC. A build must pass GPAS and initial screening by 2026-12-16 01:00 UTC for that batch. This creates a two-stage path: submit the eligible Onyx build, public repository and demo early enough for screening; if selected/funded, deploy to mainnet using the same key and edit the existing build Details before the final deadline. No further batch is planned; later builds need to obtain mainnet GNOT independently.
 
-A página lista pontos de partida, não trilhas com prêmios separados. Um único projeto pode cobrir mais de um:
+Mainnet deployment is permanent. The organizer directs builders to use chain ID `gnoland-1`, RPC `https://rpc.gno.land/`, and the same key that deployed the build on testnet. Gno.land documentation checked on 2026-12-11 lists mainnet as having no faucet. Its [Getting Started guide](https://docs.gno.land/builders/getting-started/) says transfers, which were locked at launch, have since been unlocked by GovDAO. A deployment still requires a funded account with unlocked GNOT. Before signing, query the live account balance, current gas price, current storage-deposit parameter, and run `gnokey maketx addpkg -simulate only` against the exact package path and sources. The source package path cannot be deleted; use the simulation's fee and deposit output, not a copied testnet estimate. The [gas-fee guide](https://docs.gno.land/resources/gas-fees/) defines simulation output as `HEIGHT: 0` with an empty transaction hash and defines `TOTAL TX COST` as gas fee plus storage deposit. The `-max-deposit` flag caps the storage deposit that may be locked; it is not itself the amount charged. The current networks page still notes the launch restriction, so the Getting Started update is the specific source for its subsequent unlock.
 
-- **dApp** — app usável on-chain (DeFi, AI, game, social)
-- **Realm** — contrato com estado (tokens GRC20, NFTs GRC721, DAO, registros)
-- **Ferramenta** — SDK, CLI, testes, explorer, carteira, agentes com gnomcp
-- **Demo** — app pequeno que mostra a ideia de ponta a ponta (jogo, board, página no gnoweb)
+Onyx testnet is `onyx-1` at `https://rpc.onyx.testnets.gno.land:443`. Mainnet is `gnoland-1` at `https://rpc.gno.land:443`. The official documentation lists the Onyx network as the current testnet and says it follows mainnet releases.
 
-## Critérios de julgamento
+## Prize and judging
 
-- Qualidade técnica — 40% (código correto, claro, e o deploy faz o que o README diz)
-- Atrativo para o usuário — 20%
-- Criatividade — 20%
-- Docs e demo — 20%
+The page currently lists a US$40,000 pool: US$10,000 in upfront awards (US$2,000 first place, US$1,000 second place, and fourteen US$500 Builder Awards) plus up to US$30,000 in Builder Retention Prizes. Awards are paid in GNOT at market price; USDC may be used where legally required. The organizer may award fewer prizes or none. Each project can receive at most one upfront award.
 
-Falta de deploy funcionando, repo público ou uso real de Gno desclassifica. Decisão dos juízes é final. Empate é decidido pelos juízes.
+Judging weights: technical quality 40%, user appeal 20%, creativity 20%, and documentation/demo 20%. Missing a working deployment, public repository or genuine Gno use can disqualify a build. Judges' decisions are final.
 
-## Prêmios
+Retention awards are discretionary, require the project to remain live on mainnet with active development, usage, adoption and community activity, and are not guaranteed. Team-funded wallets do not count toward usage.
 
-Pool total de US$ 20.000, pagos em **GNOT** (cotação de mercado na hora do pagamento; em exigência legal/compliance, o organizador pode pagar o equivalente em USDC):
+## Eligibility, ownership and terms
 
-- 1º lugar: US$ 2.000 (1 projeto)
-- 2º lugar: US$ 1.000 (1 projeto)
-- Builder Awards: US$ 500 cada (14 projetos, US$ 7.000)
+Individuals and teams worldwide may enter if they are at least 18 or the age of majority where they live. Sanctions screening excludes restricted jurisdictions and listed persons; all team members must qualify. Pseudonymous entry is allowed. Winners must complete KYC before payment and may be asked for tax documentation, such as W-8BEN for a non-US individual. The user must provide any identity, tax or KYC information; never infer it.
 
-Cada projeto ganha **no máximo um** prêmio inicial. Os US$ 10.000 restantes são o **Builder Retention Prize**: o vencedor pode até dobrar o prêmio inicial, 50% aos 3 meses e 50% aos 6 meses, por decisão dos juízes, se o projeto continuar no ar na mainnet, tiver desenvolvimento ativo, uso (50 endereços únicos no mês 3 e 100 no mês 6; carteiras da equipe ou recém-criadas não contam), adoção por outro projeto e comunidade externa. Não é garantido. Sobra volta para o organizador.
+Projects started before the hackathon may enter if they meet the requirements. The creator keeps project ownership; there is no equity, assignment or exclusivity. Submission grants the organizer a nonexclusive license to show the name, description, screenshots, demo and repository link for judging and event promotion. Code deployed to Gno.land is also subject to the network interaction terms and contributor license agreement described by the organizer.
 
-O objetivo declarado do pagamento em GNOT é permitir o deploy na mainnet depois.
+Plagiarism, malicious code, harassment, manipulated usage figures or false information can disqualify a build. The organizer may change the rules, dates, prizes or award count. Full terms are on the official page and are governed by British Virgin Islands law. Recheck them before release.
 
-## Elegibilidade (resumo)
+## Official technical references
 
-- Pessoas e equipes no mundo todo, 18+ (ou maioridade local), com triagem de sanções e jurisdições restritas (Cuba, Irã, Coreia do Norte, Síria, Crimeia, Donetsk, Luhansk, e listas de sanções).
-- Dá para enviar com pseudônimo; a verificação de identidade é só para vencedores, antes do pagamento (KYC, e possivelmente W-8BEN no caso de pessoa não americana).
-- Projeto começado antes do hackathon pode entrar se cumprir os requisitos.
-- Um projeto só pode ser enviado uma vez; uma equipe pode enviar mais de um projeto distinto.
-- O autor fica com a IP. Sem equity, cessão ou exclusividade. Há licença não exclusiva para o organizador exibir nome, descrição, capturas, demo e link do repo.
-- Funcionários/contratados do organizador e juízes não concorrem.
-- Código malicioso, plágio, assédio, manipulação de uso ou informação falsa desclassificam.
-
-Termos completos estão na própria página do DoraHacks (lei das Ilhas Virgens Britânicas). O aceite é do Davi, não do agente.
-
-## Recursos oficiais citados na página
-
-- Docs: https://docs.gno.land
-- Faucet da testnet: https://faucet.gno.land
-- gnodev: https://docs.gno.land/resources/gnodev
-- Redes: https://docs.gno.land/resources/gnoland-networks
-- Playground: https://play.gno.land
-- gnomcp: https://mcp.gno.dev
-- Carteira Adena: https://adena.app
-- Explorer GnoScan: https://gnoscan.io
-- Discord do hackathon: canal `#gnome-tavern-hackathon` em https://discord.gg/gnoland
+- Gno network endpoints and chain IDs: <https://docs.gno.land/resources/gnoland-networks/>
+- Onyx testnet faucet: <https://faucet.gno.land>
+- Gno development environment: <https://docs.gno.land/resources/gnodev/>
+- Gno.land gnoweb: <https://gno.land>
+- Storage deposits and live default parameter: <https://docs.gno.land/resources/storage-deposit/>
+- Gno.land Discord: <https://discord.gg/gnoland>

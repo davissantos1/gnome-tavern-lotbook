@@ -6,7 +6,7 @@ The realm renders a Markdown catalog and lot detail pages in gnoweb. Lot titles 
 
 English bids accept only `ugnot`, so a mistaken multi-denomination transfer cannot leave an unrelated token trapped in the realm. Auction deadline creation and refund credits use checked `int64` arithmetic and abort before values can wrap.
 
-User-supplied lot titles and descriptions are escaped before Markdown rendering. Markdown punctuation is escaped and line breaks are flattened, preventing text from forging catalog columns, headings, or links in gnoweb.
+User-supplied lot titles and descriptions are escaped before Markdown rendering. Markdown punctuation, including tildes, is escaped, and line breaks are flattened to prevent text from forging catalog columns, headings, or links in gnoweb.
 
 ## Design decisions
 
@@ -98,7 +98,7 @@ gnokey maketx call -pkgpath "$LOTBOOK_PATH" -func SettleSealedLot \
 
 ## Local development (no faucet)
 
-The official toolchain is installed in `~/.gno/bin` (v1.8.0), with `GNOROOT` at `~/.gno/src`.
+The user-local toolchain is installed in `~/.gno/bin` (v1.8.0), with `GNOROOT` at `~/.gno/src`. `make setup` installs verified Gno v1.8.1 and Gitleaks 8.30.1 binaries in the ignored `.tmp/gno-toolchain` directory; use `GNO_INSTALL_ROOT="$PWD/.tmp/gno-toolchain"` when running CI-equivalent checks or deployment scripts.
 
 ```bash
 source scripts/env.sh
@@ -110,16 +110,18 @@ source scripts/env.sh
 
 ## Onyx testnet (for deployment)
 
-The hackathon requires a live realm on [Onyx](https://docs.gno.land/resources/gnoland-networks) (`onyx-1`, RPC `https://rpc.onyx.testnets.gno.land:443`). Test tokens come from the [official faucet](https://faucet.gno.land); see `DAVI_ACAO.md` for the current deployment prerequisite.
+The hackathon requires a live realm on [Onyx](https://docs.gno.land/resources/gnoland-networks) (`onyx-1`, RPC `https://rpc.onyx.testnets.gno.land:443`) and Gno.land mainnet (`gnoland-1`, RPC `https://rpc.gno.land:443`). The mainnet package path is permanent. Follow the guarded procedures in `DAVI_ACAO.md`; do not reuse Onyx gas or deposit estimates for mainnet.
 
 The testnet key, if present, is stored under `secrets/` (gitignored, mode 600). Never share the mnemonic or password in chat or commit them to git.
 
-After the faucet confirms at least 4,050,000 ugnot (fee plus maximum storage deposit), `./scripts/deploy_onyx.sh` queries the public balance and asks the operator to confirm the amount and deployment explicitly before broadcasting one `addpkg` transaction. It deploys under the wallet's address namespace and stages the matching `gnomod.toml` only inside `.tmp/`. The script does not print or persist the key password.
+The current Onyx script checks the observed RPC balance before broadcasting one `addpkg` transaction. Its 4,050,000 ugnot threshold applies only to Onyx and is not a mainnet estimate. Mainnet deployment requires checking the current gas price and deposit parameter and simulating the exact package before any broadcast.
+
+Run `./scripts/deploy_mainnet.sh` for a mainnet-only simulation. It checks the live mainnet fee, deposit limit, balance and address namespace, then prints the estimated cost without broadcasting. The separate `--broadcast` mode requires the simulated balance plus a fee buffer and the phrase `DEPLOY LOTBOOK MAINNET PERMANENTLY`; the script rechecks balance and package-path occupancy immediately before sending.
 
 ## Project notes
 
 - [REGRAS_OFICIAIS.md](REGRAS_OFICIAIS.md) — hackathon rules
 - [PLANO.md](PLANO.md) — project scope and milestones
-- [DAVI_ACAO.md](DAVI_ACAO.md) — manual prerequisite for the testnet faucet
+- [DAVI_ACAO.md](DAVI_ACAO.md) — deployment gates and prerequisites
 - [scripts/deploy_onyx.sh](scripts/deploy_onyx.sh) — guarded Onyx deployment after the faucet
 - [STATUS_COMP.md](STATUS_COMP.md) — current progress

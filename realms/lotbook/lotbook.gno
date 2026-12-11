@@ -123,6 +123,18 @@ func validateLotText(title, description string) {
 	}
 }
 
+func checkedDeadline(now, durationSec int64) (int64, bool) {
+	maxInt64 := int64(^uint64(0) >> 1)
+	if durationSec > maxInt64-now {
+		return 0, false
+	}
+	return now + durationSec, true
+}
+
+func withinAntiSnipeWindow(now, endsAt int64) bool {
+	return endsAt-now <= antiSnipeWindowSec
+}
+
 // CreateLot opens an English auction. durationSec is counted from time.Now().
 func CreateLot(cur realm, title, description string, reserve, increment, durationSec int64) int {
 	prev := cur.Previous()
@@ -134,8 +146,8 @@ func CreateLot(cur realm, title, description string, reserve, increment, duratio
 		panic("invalid auction parameters")
 	}
 	now := time.Now().Unix()
-	maxInt64 := int64(^uint64(0) >> 1)
-	if durationSec > maxInt64-now {
+	endsAt, valid := checkedDeadline(now, durationSec)
+	if !valid {
 		panic("auction duration overflow")
 	}
 	id := nextID
@@ -147,7 +159,7 @@ func CreateLot(cur realm, title, description string, reserve, increment, duratio
 		Description: strings.TrimSpace(description),
 		Reserve:     reserve,
 		Increment:   increment,
-		EndsAt:      now + durationSec,
+		EndsAt:      endsAt,
 		Status:      statusOpen,
 		AuctionType: auctionEnglish,
 	}
@@ -164,14 +176,18 @@ func CreateSealedLot(cur realm, title, description string, reserve, deposit, com
 	if reserve <= 0 || deposit < reserve || commitDurationSec <= 0 || revealDurationSec <= 0 {
 		panic("invalid sealed auction parameters")
 	}
-	maxInt64 := int64(^uint64(0) >> 1)
 	now := time.Now().Unix()
-	if commitDurationSec > maxInt64-now || revealDurationSec > maxInt64-now-commitDurationSec {
+	commitEndsAt, valid := checkedDeadline(now, commitDurationSec)
+	if !valid {
+		panic("sealed auction duration overflow")
+	}
+	revealEndsAt, valid := checkedDeadline(commitEndsAt, revealDurationSec)
+	if !valid {
 		panic("sealed auction duration overflow")
 	}
 	id := nextID
 	nextID++
-	lots[id] = &Lot{ID: id, Seller: prev.Address(), Title: title, Description: strings.TrimSpace(description), Reserve: reserve, Increment: 1, EndsAt: now + commitDurationSec, CommitEndsAt: now + commitDurationSec, RevealEndsAt: now + commitDurationSec + revealDurationSec, Deposit: deposit, Status: statusOpen, AuctionType: auctionSealed}
+	lots[id] = &Lot{ID: id, Seller: prev.Address(), Title: title, Description: strings.TrimSpace(description), Reserve: reserve, Increment: 1, EndsAt: commitEndsAt, CommitEndsAt: commitEndsAt, RevealEndsAt: revealEndsAt, Deposit: deposit, Status: statusOpen, AuctionType: auctionSealed}
 	sealedBids[id] = make(map[address]*SealedBid)
 	return id
 }
@@ -335,7 +351,7 @@ func Bid(cur realm, lotID int) {
 		panic("bid too low")
 	}
 	now := time.Now().Unix()
-	if lot.EndsAt-now <= antiSnipeWindowSec {
+	if withinAntiSnipeWindow(now, lot.EndsAt) {
 		lot.EndsAt = now + antiSnipeExtensionSec
 	}
 	if lot.HighestBid > 0 && lot.HighestBidder != "" {
@@ -344,9 +360,10 @@ func Bid(cur realm, lotID int) {
 	lot.HighestBid = sent
 	lot.HighestBidder = caller
 	history := bidHistory[lotID]
+	// Keep only the most recent historyWindow bids; never reject a bid because
+	// the history is full - simply drop the oldest entries to stay within bounds.
 	if len(history) >= historyWindow {
-		copy(history, history[len(history)-historyWindow+1:])
-		history = history[:historyWindow-1]
+		history = history[1:]
 	}
 	bidHistory[lotID] = append(history, BidRecord{Bidder: caller, Amount: sent, At: now})
 }
@@ -449,6 +466,7 @@ func escapeMarkdownText(value string) string {
 		"<", "&lt;",
 		">", "&gt;",
 		"|", "\\|",
+		"~", "\\~",
 	).Replace(value)
 }
 

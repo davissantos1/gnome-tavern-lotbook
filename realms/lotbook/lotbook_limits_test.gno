@@ -46,22 +46,31 @@ func TestBidHistoryWindowNeverBlocksBids(cur realm, t *testing.T) {
 	}
 }
 
-// ADR 0005: filling an auction with accounts must not exclude other bidders.
+// ADR 0005: settlement is constant-time, so sealed auctions do not cap participants.
 func TestSealedAuctionHasNoParticipantCap(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateSealedLot(cross(cur), "Open sealed", "", 10, 20, 60, 60)
-	for i := 0; i < 200; i++ {
-		sealedBids[id][address("test-only-key-"+strconv.Itoa(i))] = &SealedBid{Commitment: strings.Repeat("a", 64)}
+	id := CreateSealedLot(cross(cur), "Sealed without cap", "", 10, 20, 60, 60)
+	const participants = 80
+	for i := 0; i < participants; i++ {
+		user := address("test-only-key-" + strconv.Itoa(i))
+		testing.SetRealm(testing.NewUserRealm(user))
+		sendAs(user, 20)
+		CommitSealedBid(cross(cur), id, SealedBidCommitment(id, user, 10, "salt-"+strconv.Itoa(i)))
 	}
-	testing.SetRealm(testing.NewUserRealm(bidder3))
-	sendAs(bidder3, 20)
-	CommitSealedBid(cross(cur), id, SealedBidCommitment(id, bidder3, 10, "late-comer-salt"))
-	if len(sealedBids[id]) != 201 {
-		t.Fatalf("participant 201 was not recorded: %d", len(sealedBids[id]))
+	if len(sealedBids[id]) != participants {
+		t.Fatalf("expected %d commitments, got %d", participants, len(sealedBids[id]))
+	}
+	// An unrevealed bidder pays the fixed deposit. Settlement uses counts, not a
+	// participant loop, and remains callable with more than 64 commitments.
+	lots[id].CommitEndsAt = time.Now().Unix() - 2
+	lots[id].RevealEndsAt = time.Now().Unix() - 1
+	SettleSealedLot(cross(cur), id)
+	if GetLot(id).Status != statusUnsold || balanceOf(seller) != participants*20 {
+		t.Fatalf("settlement after %d unrevealed commitments: status %s seller balance %d", participants, GetLot(id).Status, balanceOf(seller))
 	}
 	if page := Render(strconv.Itoa(id)); strings.Contains(page, "Maximum bidders") {
-		t.Fatalf("page still advertises a cap:\n%s", page)
+		t.Fatalf("lot page must not advertise a false participant cap:\n%s", page)
 	}
 }
 

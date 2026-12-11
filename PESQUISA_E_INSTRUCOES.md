@@ -1,10 +1,12 @@
 # PESQUISA E INSTRUÇÕES — DoraHacks_GnomeTavern
 
-## Próximo passo executável 07/12
+## Current state — 2026-12-11
 
-- **Comando após o portão:** Obter ≥1.005.000 ugnot via faucet oficial e confirmar saldo, então executar deploy guardado e conferir Render na Onyx. Comandos: `gnokey query bank/balances/g17vlcuvltekrkgt6wwk0wn6etf58hlpmqp9whfg -remote https://rpc.onyx.testnets.gno.land:443`. Após confirmado: `bash -n scripts/deploy_onyx.sh` e `OMP_NUM_THREADS=4 ./scripts/test.sh` (deve passar 34/34).
-- **Prazo:** Competição julgada — prazo final de envio é 17/12/2026 22:00 BRT, mas a validação L4 (deploy Onyx) depende do saldo do faucet antes disso. Inscrição no DoraHacks é do interesse do Davi após conclusão do deploy.
-- **O que falha hoje:** Faucet Onyx — saldo ≥1.005.000 ugnot não confirmado. Consulta RPC retorna `height: 0` e `data: ""`. Deploy Onyx está suspenso até que Davi resolva captcha no faucet oficial (https://faucet.gno.land, onyx-1, endereço g17vlcuvltekrkgt6wwk0wn6etf58hlpmqp9whfg). Sem ugnot, o ciclo L4→Onyx não pode ser concluído localmente. Os 34 testes locais passam (`OMP_NUM_THREADS=4 ./scripts/test.sh`).
+- **Current release path:** Claude round 8 returned **FAIL** and its findings were addressed. Round 9 returned **FAIL** on one stale metric, one stale status sentence and a missing fresh-balance regression. All three have now been corrected; additional optional deploy-safety cases were added. Full verification now passes locally (210 Python tests, 62 Gno cases, lint/security); Claude round 10 passed its reviewed candidate and its six low-severity findings are addressed. Claude round 11 passed the local candidate; its low finding about an obsolete ignored log was fixed. The review leaves release gates open and does not authorize release. The official rules checked 2026-12-11 require Onyx testnet and Gno.land mainnet by 2026-12-17 22:00 BRT, plus a public repo and demo video. The selected-team page flow permits editing an existing build's Details after mainnet deployment. The Onyx deployer needs at least 4,050,000 ugnot; mainnet uses live simulation results, never this testnet threshold.
+- **Mainnet funding window:** DoraHacks says the final GNOT batch goes out by 2026-12-16 13:00 UTC to builds that pass GPAS and screening by 2026-12-16 01:00 UTC. No later batch is planned. The mainnet balance query returned `height: 0` and `data: ""`; the real v1.8.1 `-simulate only` failed because this deployer account does not exist on mainnet. The Onyx query timed out. See `docs/STATUS.md` for local test counts and query evidence.
+- **Screening and release work:** verify Onyx funds and deploy to testnet, then publish the allowed repository/demo and submit the Onyx build early enough for screening by **2026-12-15 22:00 BRT / 2026-12-16 01:00 UTC**. If selected/funded by the final batch at **2026-12-16 10:00 BRT / 13:00 UTC**, use the guarded read-only mainnet simulation, check the real output and cost, deploy permanently, verify it, then edit the existing build Details with both mainnet values before **2026-12-17 22:00 BRT / 2026-12-18 01:00 UTC**. If not funded, independently obtain GNOT. Mainnet deployment is currently blocked because the deployer has no mainnet account.
+
+> Historical snapshot — 2026-12-07 mutation round; superseded by current test and review evidence in `docs/STATUS.md`.
 
 ## Mutação N3 — 2026-12-07 (esta rodada)
 
@@ -83,31 +85,24 @@
 
 ---
 
-## Portões do Davi (não tocar — só ele executa)
+## Authorized release sequence
 
-1. **Conta/inscrição no DoraHacks** (Gnome Tavern Hackathon / Gno.land)
-2. **Aceite de regras** da competição
-3. **Faucet Onyx** — resolver captcha e obter ≥1.005.000 ugnot no endereço `g17vlcuvltekrkgt6wwk0wn6etf58hlpmqp9whfg`
-4. **Deploy Onyx** — executar `scripts/deploy_onyx.sh` após confirmar saldo (comando guardado, requer digitação de `DEPLOY LOTBOOK ONYX`)
-5. **Envio/submissão** final na plataforma
+The user authorized these actions for the current goal after the final Claude PASS and a fresh official rules and eligibility check. Keep the candidate local until both conditions are met.
+
+1. Recheck the DoraHacks rules, deadline, eligibility and licensing; record the source and date. Keep the candidate local until a fresh Claude PASS on the final code and documentation.
+2. Confirm an RPC balance of at least 4,050,000 ugnot. Use `scripts/deploy_onyx.sh`, which checks the threshold and requires `DEPLOY LOTBOOK ONYX` before broadcast; then verify the Onyx render and record the path and transaction.
+3. Confirm mainnet GNOT reaches the same deployer. Run `scripts/deploy_mainnet.sh` for a read-only simulation. At the first funded simulation, compare its actual output with the parser and tests, confirm the reported total is gas fee plus storage deposit, and confirm the balance requirement uses the actual deposit rather than the `-max-deposit` ceiling. If the parser, arithmetic or output shape differs, stop and fix/re-review before broadcast.
+4. Only after those checks, use `--broadcast` with the mainnet confirmation; verify the live render and record the permanent package path and transaction hash.
+5. Publish the allowed public repository and demo, add both deployment links and the mainnet package path at the top of build Details, verify the entry against current rules, and submit the Lotbook build.
+
+Stop if a CAPTCHA or personal identity, tax or KYC information is required. Do not bypass verification or invent owner details.
 
 ---
 
-## Comandos de validação local (rodar antes de dizer "pronto")
+## Repeatable local verification
 
 ```bash
-# Testes Python (129 testes)
-cd /home/davi/Work/Research/Oportunidades_Programacao_Competitiva/DoraHacks_GnomeTavern
-python -m pytest tests/ -v
-
-# Testes Gno (34 testes)
-OMP_NUM_THREADS=4 ./scripts/test.sh
-
-# Sintaxe shell scripts
-bash -n scripts/deploy_onyx.sh
-bash -n scripts/request_faucet.sh
-bash -n scripts/test.sh
-bash -n scripts/check_commit_msg.py
+make test && make lint
 
 # Mutação check_ledger.py
 python3 /home/davi/Work/Brain/Tools/Mutacao.py --cmd "python -m pytest tests/test_check_ledger.py -q --tb=no" --files scripts/check_ledger.py --max 30 --seed 1
@@ -115,6 +110,6 @@ python3 /home/davi/Work/Brain/Tools/Mutacao.py --cmd "python -m pytest tests/tes
 # Mutação check_commit_msg.py
 python3 /home/davi/Work/Brain/Tools/Mutacao.py --cmd "python -m pytest tests/test_check_commit_msg.py -q --tb=no" --files scripts/check_commit_msg.py --max 30 --seed 1
 
-# Gate check completo
+# Full N3 gate; current release evidence is in docs/STATUS.md.
 python3 scripts/gate_check.py --full --root .
 ```

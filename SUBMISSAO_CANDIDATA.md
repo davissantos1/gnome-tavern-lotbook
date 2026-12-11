@@ -24,11 +24,11 @@ Do not present gnodev as the live deployment. If the Onyx deploy or the required
 
 ## Readiness and score
 
-- Candidate file: not applicable yet; this document is preparation, not a deployable submission package.
-- Local metric: 35/35 realm tests and 2/2 Python gate tests passing (`make test`, 2026-11-25, Gno v1.8.0); this is engineering evidence, not a DoraHacks score or a leaderboard proxy. The suite includes boundary checks for 64 sealed commitments and 128 English bids, plus regressions that prevent English-only settlement/cancellation from closing sealed lots or trapping deposits. GAS printed by the 128-call test is cumulative harness work, not a single-transaction estimate.
-- Live testnet verification: pending confirmed faucet balance and guarded deployment.
+- Candidate package: currently local and undeployed. Release requirements are listed below.
+- Historical local metric (2026-11-25): 35/35 realm tests and 2/2 Python gate tests passed (`make test`, Gno v1.8.0). On 2026-12-11, `make test` with the absolute local Gno toolchain root configured ran 210 Python tests and 62 Gno cases under v1.8.1; `docs/STATUS.md` records the command and evidence. DoraHacks has published no numeric project score. On-chain behavior is unmeasured.
+- Live testnet verification: pending a confirmed Onyx balance and guarded deployment. The official page now also requires a mainnet deployment and its link in the build Details by the same deadline; mainnet funds are not confirmed.
 - Prior candidate score: none; judged competition with no numeric local score.
-- Reproduce local check: `OMP_NUM_THREADS=4 ./scripts/test.sh` from the repository root.
-- Remaining before Davi's submission decision: deploy and verify on Onyx, record the deployed demo, prepare the public repository, and review the final description against the live behavior.
+- Reproduce local checks: `make test && make lint` from the repository root.
+- Remaining release work: deploy and verify on Onyx, make the repository public, record the working demo, pass screening, obtain mainnet GNOT, deploy under `gnoland-1`, and add the mainnet link and package path to the build Details. The current mainnet account does not exist, so a real `-simulate only` estimate cannot complete until the account is funded.
 
-Nothing in this file authorizes account creation, terms acceptance, publication, or submission. Those actions remain with Davi.
+The user authorized the release sequence for this goal after Claude PASS and a fresh rules and eligibility check. This candidate file records project facts; follow the current goal and `ATIVAS.md` for the authorization and gates.

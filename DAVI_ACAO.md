@@ -1,32 +1,29 @@
-# Ações do Davi — Gnome Tavern (Lotbook)
+# Lotbook release gates
 
-Nada de inscrição, aceite de termos ou envio por enquanto. O agente não cria conta no DoraHacks e não publica o repositório.
+The user authorized work on this active competition. External release is gated on an explicit Claude PASS for the final candidate and a fresh check of the organizer rules and eligibility. No release has happened yet.
 
-## Agora (você não precisa mexer)
+## Current state
 
-- O projeto está em `/home/davi/Work/Research/Oportunidades_Programacao_Competitiva/DoraHacks_GnomeTavern`, com git local.
-- Testes do realm passam no `gno test` (`./scripts/test.sh`). O `gnodev` local não usa faucet.
-- Carteira **só de testnet** gerada em 23/11/2026. Endereço público: `g17vlcuvltekrkgt6wwk0wn6etf58hlpmqp9whfg` (também em `secrets/address`). Chave, mnemônico e senha ficam em `secrets/` (gitignore, permissão 600) e não devem ir para o chat nem para o git.
+- The package is local-only and undeployed. The latest Onyx query timed out; the mainnet query returned `height: 0` and `data: ""`.
+- The real Gno v1.8.1 mainnet `-simulate only` attempt reached RPC and failed with `UnknownAddressError`: the deployer account does not exist on mainnet. No transaction was broadcast. Exact mainnet gas/deposit cost still requires a funded account. Current Gno docs show the expected simulation shape (`HEIGHT: 0`, empty `TX HASH`), define `TOTAL TX COST` as gas fee plus storage deposit, and describe `-max-deposit` as a cap; the deploy script assumptions still need confirmation against the first funded mainnet simulation.
+- The Onyx deploy script requires at least 4,050,000 ugnot: 50,000 for fees and up to 4,000,000 for the package deposit. It checks the RPC balance and requires `DEPLOY LOTBOOK ONYX` before broadcasting.
+- Mainnet deployment uses chain `gnoland-1` at `https://rpc.gno.land/` and the same key as the testnet build. Mainnet has no faucet; Gno.land docs now say transfers were unlocked after launch. The official page says there will be no funding batch after 2026-12-16.
+- `scripts/deploy_mainnet.sh` now simulates by default, checks live gas price, storage-deposit limit, balance, and package-path occupancy. `--broadcast` is a separate path that repeats the balance/path checks and requires `DEPLOY LOTBOOK MAINNET PERMANENTLY`. Its balance threshold comes from the current simulation output, not an Onyx estimate.
+- The repository is private. Testnet/mainnet deployment, the public repository, demo video and DoraHacks build are still outstanding. The deadline is 2026-12-17 22:00 BRT; it was refreshed from the official page on 2026-12-11.
+- Current local evidence and the remaining blockers are tracked in `docs/STATUS.md` and `RESULTADO.md`.
 
-## Tokens da testnet Onyx — como obter, e se dá para fazer sem você
+## Release sequence
 
-Há três caminhos, do mais autônomo para o que pede um clique:
+1. Obtain Claude's explicit PASS for the final code, package and documentation.
+2. Refresh official requirements, deadline, eligibility and licensing. The page checked on 2026-12-11 requires testnet and mainnet deployments by 2026-12-18 01:00 UTC, and its final funding batch screens eligible builds by 2026-12-16 01:00 UTC.
+3. Confirm sufficient Onyx funds through the guarded script. If the faucet requires a CAPTCHA or personal input, stop for the user rather than bypassing it or inventing information.
+4. Deploy Lotbook to Onyx and verify the live render; record its path and transaction.
+5. Publish the allowed repository and demo and submit the Onyx build early enough for GPAS and initial screening by 2026-12-15 22:00 BRT / 2026-12-16 01:00 UTC. Confirm the live build and its contents before submission.
+6. Check for mainnet GNOT at the same deployer address. Run `scripts/deploy_mainnet.sh` for a read-only simulation. On the first funded response, compare the real output to the fail-closed parser and tests; confirm total cost includes gas and actual storage deposit, while `-max-deposit` is only a ceiling. The broadcast cap equals the simulated storage fee exactly; a fee increase safely rejects the transaction and requires a fresh simulation, though an attempted transaction may still consume gas. If funds cover the verified measured cost, deploy using `--broadcast` and the required mainnet confirmation, then verify the render and record the permanent package path and transaction hash.
+7. If selected and funded in the final batch (scheduled 2026-12-16 10:00 BRT / 13:00 UTC), edit the existing DoraHacks build through **My BUIDLs → build → Edit → Details**, add the mainnet link and package path at the top, and save before 2026-12-17 22:00 BRT / 2026-12-18 01:00 UTC. If not funded, obtain enough GNOT independently before attempting the permanent deployment; otherwise the mainnet requirement cannot be met. Recheck every updated entry field against current rules.
 
-1. **Desenvolver e testar: sim, sem você.** `gnodev` sobe uma chain local, implanta o realm e pré-financia `devtest` e qualquer chave do keybase local. Fonte: https://docs.gno.land/resources/gnodev
-2. **A API do faucet oficial está no ar, mas exige captcha.** Em 23/11/2026 o `POST https://faucet.onyx.testnets.gno.land/` (método JSON-RPC `drip`) respondeu HTTP 200 com `invalid captcha request`. O `GET /health` já tinha respondido 200, e o hub https://faucet.gno.land (e o atalho https://onyx.testnets.gno.land/faucet) apontam para esse endpoint. Ele **não** exige ETH/USDT/USDC na Ethereum mainnet — só o endereço `g1…` e o captcha do site. O script `./scripts/request_faucet.sh` fica pronto, mas sozinho não passa do captcha.
-3. **Próxima ação para L4: obter ugnot na Onyx com um clique, sem carteira de mainnet.** Abra https://faucet.gno.land, escolha **onyx-1**, cole `g17vlcuvltekrkgt6wwk0wn6etf58hlpmqp9whfg` e resolva o captcha. Tokens costumam chegar em segundos. Confirme com:
-   `gnokey query bank/balances/g17vlcuvltekrkgt6wwk0wn6etf58hlpmqp9whfg -remote https://rpc.onyx.testnets.gno.land:443`
-   Avise o Codex depois de confirmar o saldo para continuar a validação do deploy. Nenhuma transmissão ocorrerá sem ugnot disponível.
-   O deploy reproduzível está preparado em `./scripts/deploy_onyx.sh`; exige saldo confirmado de pelo menos 1.005.000 ugnot e confirmação digitada antes de transmitir `addpkg`. O script consulta a RPC e interrompe se o saldo não vier confirmado.
-   Se o hub recusar, o plano B é perguntar no Discord oficial (`#gnome-tavern-hackathon`, https://discord.gg/gnoland). O plano C, só para desenvolvimento, continua sendo o `gnodev` local — o deploy na Onyx pode esperar até perto do envio (depois do Even Realities, antes de 17/12/2026 22:00 BRT).
+The user authorized these release actions after the stated gates. Never infer identity, tax or KYC answers; those remain user-provided if requested after a win.
 
-Não use a carteira pessoal nem a chave `devtest` (mnemônico público) na testnet ou na mainnet.
+## Repeatable local checks
 
-## Só quando você autorizar, mais para a frente
-
-- Criar conta / inscrever no https://dorahacks.io/hackathon/gnome-tavern e aceitar os termos (isso é seu).
-- Tornar o repositório público, ou criar um repo público novo, na hora do envio.
-- Enviar o projeto no DoraHacks (link do deploy na Onyx, repo, README, vídeo, descrição). Prazo: **17/12/2026 22:00 BRT**.
-- Se ganhar: KYC até 22/12/2026 e informar um endereço Gno.land para receber GNOT (ou USDC, se o organizador exigir). Impostos são seus.
-
-O supervisor só vai puxar este projeto com força **depois do Even Realities** (fecha 29/11). Até lá o esqueleto já está pronto para o Codex continuar quando houver vaga.
+Run `make test && make lint` from the repository root. The dated totals and gate output belong in `docs/STATUS.md`.

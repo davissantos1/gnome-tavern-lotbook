@@ -6,6 +6,8 @@ external binaries (gnokey, curl, openssl) so no network call, wallet secret
 or chain transaction ever happens here.
 """
 import os
+import fcntl
+import shlex
 import shutil
 import stat
 import subprocess
@@ -14,7 +16,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS = ["env.sh", "request_faucet.sh", "deploy_onyx.sh", "gen_testnet_key.sh"]
+SCRIPTS = ["env.sh", "request_faucet.sh", "deploy_onyx.sh", "deploy_mainnet.sh", "gen_testnet_key.sh", "setup_gno_ci.sh", "setup_gitleaks_ci.sh"]
 VALID_ADDR = "g1" + "a" * 38
 
 STUB_TEMPLATE = """#!/bin/bash
@@ -42,6 +44,8 @@ class ShellScriptTests(unittest.TestCase):
         self.bin.mkdir()
         self.stub_log = self.root / "stub.log"
         self.stub_log.write_text("", encoding="utf-8")
+        self.stub_stdin = self.root / "stub-stdin.log"
+        self.stub_stdin.write_text("", encoding="utf-8")
         self.home = self.root / "home"
         self.home.mkdir()
 
@@ -59,6 +63,7 @@ class ShellScriptTests(unittest.TestCase):
             "PATH": f"{self.bin}:{os.environ.get('PATH', '')}",
             "HOME": str(self.home),
             "STUB_LOG": str(self.stub_log),
+            "STUB_STDIN": str(self.stub_stdin),
         }
         env.update(extra)
         return env
@@ -74,9 +79,9 @@ class ShellScriptTests(unittest.TestCase):
         path.write_text("#!/bin/bash\n" + body, encoding="utf-8")
         path.chmod(path.stat().st_mode | stat.S_IXUSR)
 
-    def run_script(self, name, stdin="", **extra_env):
+    def run_script(self, name, stdin="", script_args=(), **extra_env):
         return subprocess.run(
-            ["bash", str(self.root / "scripts" / name)],
+            ["bash", str(self.root / "scripts" / name), *script_args],
             cwd=self.root,
             input=stdin,
             capture_output=True,
@@ -155,16 +160,34 @@ class ShellScriptTests(unittest.TestCase):
                 self.assertIn("não confirmado", r.stderr)
 
     def test_deploy_cancels_when_confirmed_balance_is_low(self):
-        self.prepare_deploy()
-        r = self.run_script("deploy_onyx.sh", stdin="1000\n")
+        self.prepare_deploy(balance_output='height: 0\ndata: "1000ugnot"')
+        r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
         self.assertEqual(r.returncode, 1)
         self.assertIn("abaixo do mínimo", r.stderr)
 
+    def test_deploy_rejects_rpc_balance_below_minimum(self):
+        self.prepare_deploy(balance_output='height: 0\ndata: "1000000ugnot"')
+        r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("saldo abaixo do mínimo", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") for line in self.log_lines()))
+
     def test_deploy_cancels_on_wrong_confirmation_phrase(self):
         self.prepare_deploy()
-        r = self.run_script("deploy_onyx.sh", stdin="4050000\nsim\n")
+        r = self.run_script("deploy_onyx.sh", stdin="sim\n")
         self.assertEqual(r.returncode, 1)
         self.assertIn("confirmação não recebida", r.stderr)
+
+    def test_deploy_refuses_when_another_process_holds_the_address_lock(self):
+        self.prepare_deploy()
+        lock_path = self.root / ".tmp" / f"deploy-onyx-{VALID_ADDR}.lock"
+        lock_path.touch()
+        with lock_path.open() as lock_file:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            r = self.run_script("deploy_onyx.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("another Lotbook Onyx deploy is active", r.stderr)
+        self.assertEqual(self.log_lines(), [])
 
     def test_deploy_broadcasts_with_expected_flags(self):
         self.prepare_deploy()
@@ -173,7 +196,7 @@ class ShellScriptTests(unittest.TestCase):
             '{ printf "gnokey"; for a in "$@"; do printf " %s" "$a"; done; printf "\\n"; } >> "$STUB_LOG"\n'
             'if [[ "$1" == "query" ]]; then printf \'%s\\n\' "5000000ugnot"; exit 0; fi\n'
             'if [[ "$1" == "maketx" ]]; then\n'
-            '  cat > /dev/null\n'
+            '  cat >> "$STUB_STDIN"\n'
             '  pkgdir=""\n'
             '  prev=""\n'
             '  for a in "$@"; do [[ "$prev" == "-pkgdir" ]] && pkgdir="$a"; prev="$a"; done\n'
@@ -183,7 +206,7 @@ class ShellScriptTests(unittest.TestCase):
         )
         (self.root / "realms" / "lotbook" / "lotbook_test.gno").write_text("package lotbook\n", encoding="utf-8")
         shutil.rmtree(self.root / ".tmp")  # a fresh clone has no .tmp directory
-        r = self.run_script("deploy_onyx.sh", stdin="4050000\nDEPLOY LOTBOOK ONYX\n")
+        r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         lines = self.log_lines()
         maketx = [ln for ln in lines if ln.startswith("gnokey maketx addpkg")]
@@ -204,6 +227,7 @@ class ShellScriptTests(unittest.TestCase):
         self.assertIn(f'module = "gno.land/r/{VALID_ADDR}/lotbook"', gnomod[0])
         self.assertIn("staged=gnomod.toml lotbook.gno ", lines)
         self.assertNotIn("fake-pass", self.stub_log.read_text(encoding="utf-8"))
+        self.assertEqual(self.stub_stdin.read_text(encoding="utf-8"), "fake-pass\n")
 
     def test_deploy_accepts_the_real_balance_output(self):
         # gnokey prints "height: 0" on successful queries too (seen on Onyx 2026-12-10).
@@ -216,6 +240,468 @@ class ShellScriptTests(unittest.TestCase):
         text = (REPO_ROOT / "scripts" / "deploy_onyx.sh").read_text(encoding="utf-8")
         self.assertIn("https://onyx.testnets.gno.land/r/", text)
         self.assertNotIn("latest.testnets.gno.land", text)
+
+    def test_setup_gno_ci_reuses_exact_pinned_install_without_network_or_deletion(self):
+        install_root = self.root / "gno-install"
+        bin_dir = install_root / "bin"
+        src_dir = install_root / "src"
+        bin_dir.mkdir(parents=True)
+        src_dir.mkdir()
+        (src_dir / "go.mod").write_text("module gno\n", encoding="utf-8")
+        sentinel = src_dir / "keep.txt"
+        sentinel.write_text("preserve", encoding="utf-8")
+        for name in ("gno", "gnokey", "gnodev"):
+            path = bin_dir / name
+            path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            path.chmod(0o755)
+        self.stub(
+            "git",
+            'if [[ "$1" == "-C" && "$3" == "rev-parse" ]]; then '
+            'printf "%s\\n" "296f29ac3a70e2110bdc84c0975aa43625b31132"; exit 0; fi\n'
+            'exit 99\n',
+        )
+        r = self.run_script("setup_gno_ci.sh", GNO_INSTALL_ROOT=str(install_root))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("already installed", r.stdout)
+        self.assertEqual(sentinel.read_text(encoding="utf-8"), "preserve")
+        self.assertEqual(self.log_lines(), [])
+
+    def test_setup_gno_ci_refuses_to_replace_an_existing_source_tree(self):
+        install_root = self.root / "gno-install"
+        src_dir = install_root / "src"
+        src_dir.mkdir(parents=True)
+        (src_dir / "keep.txt").write_text("preserve", encoding="utf-8")
+        r = self.run_script("setup_gno_ci.sh", GNO_INSTALL_ROOT=str(install_root))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("refusing to replace", r.stderr)
+        self.assertEqual((src_dir / "keep.txt").read_text(encoding="utf-8"), "preserve")
+        self.assertEqual(self.log_lines(), [])
+
+    def test_setup_gitleaks_reuses_pinned_binary_and_exports_ci_path(self):
+        install_root = self.root / "gno-install"
+        bin_dir = install_root / "bin"
+        bin_dir.mkdir(parents=True)
+        binary = bin_dir / "gitleaks"
+        binary.write_text("#!/bin/sh\nprintf '%s\\n' '8.30.1'\n", encoding="utf-8")
+        binary.chmod(0o755)
+        github_path = self.root / "github-path"
+        github_path.write_text("", encoding="utf-8")
+        r = self.run_script(
+            "setup_gitleaks_ci.sh",
+            GNO_INSTALL_ROOT=str(install_root),
+            GITHUB_PATH=str(github_path),
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("already installed", r.stdout)
+        self.assertEqual(github_path.read_text(encoding="utf-8"), f"{bin_dir}\n")
+        self.assertEqual(self.log_lines(), [])
+
+    def test_setup_gitleaks_refuses_mismatched_existing_binary(self):
+        install_root = self.root / "gno-install"
+        bin_dir = install_root / "bin"
+        bin_dir.mkdir(parents=True)
+        binary = bin_dir / "gitleaks"
+        binary.write_text("#!/bin/sh\nprintf '%s\\n' '0.0.0'\n", encoding="utf-8")
+        binary.chmod(0o755)
+        r = self.run_script("setup_gitleaks_ci.sh", GNO_INSTALL_ROOT=str(install_root))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("refusing to replace", r.stderr)
+        self.assertIn("0.0.0", binary.read_text(encoding="utf-8"))
+        self.assertEqual(self.log_lines(), [])
+
+    def prepare_mainnet_deploy(
+        self,
+        balance="100000000ugnot",
+        paths="",
+        qpaths_response=None,
+        simulation_response="OK!\nGAS WANTED: 40000000\nGAS USED:   30000000\nHEIGHT:     0\nSTORAGE FEE:    2700000ugnot\nTOTAL TX COST:  2744000ugnot\nTX HASH:     \n",
+        gas_price_response='height: 0\ndata: {"gas":"1000","price":"1ugnot"}\n',
+        deposit_response='height: 0\ndata: "100000000ugnot"\n',
+    ):
+        self.write_secret("address", VALID_ADDR + "\n")
+        self.write_secret("keypass", "fake-pass\n")
+        (self.root / "secrets" / "gnokey").mkdir(exist_ok=True)
+        balance_output = shlex.quote(f'height: 0\ndata: "{balance}"\n')
+        path_output = shlex.quote(
+            qpaths_response if qpaths_response is not None else f'height: 0\ndata: "{paths}"\n'
+        )
+        simulation_output = shlex.quote(simulation_response)
+        gas_price_output = shlex.quote(gas_price_response)
+        deposit_output = shlex.quote(deposit_response)
+        balance_count_file = shlex.quote(f"{self.stub_log}.balance-count")
+        paths_count_file = shlex.quote(f"{self.stub_log}.paths-count")
+        gas_price_count_file = shlex.quote(f"{self.stub_log}.gas-price-count")
+        self.stub(
+            "gnokey",
+            'printf "gnokey" >> "$STUB_LOG"; for a in "$@"; do printf " %s" "$a" >> "$STUB_LOG"; done; printf "\\n" >> "$STUB_LOG"\n'
+            'if [[ "$1" == "query" ]]; then\n'
+            '  case "$2" in\n'
+            f'    bank/balances/{VALID_ADDR})\n'
+            f'      count_file={balance_count_file}; count=0; [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"; count=$((count + 1)); printf "%s" "$count" > "$count_file"\n'
+            '      if (( count > 1 )); then\n'
+            '        if [[ "${FRESH_BALANCE_FAIL:-0}" == "1" ]]; then echo "fresh balance RPC failure" >&2; exit 7; fi\n'
+            '        if [[ "${FRESH_BALANCE_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$FRESH_BALANCE_RESPONSE"; exit 0; fi\n'
+            '      fi\n'
+            f'      printf \'%s\' {balance_output} ;;\n'
+            f'    auth/gasprice) count_file={gas_price_count_file}; count=0; [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"; count=$((count + 1)); printf "%s" "$count" > "$count_file";\n'
+            '      if (( count > 1 )) && [[ "${FRESH_GAS_PRICE_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$FRESH_GAS_PRICE_RESPONSE"; exit 0; fi;\n'
+            '      printf \'%s\' ' + gas_price_output + ' ;;\n'
+            '    params/vm:p:default_deposit) printf \'%s\' ' + deposit_output + ' ;;\n'
+            f'    vm/qpaths\\?limit=100)\n'
+            f'      count_file={paths_count_file}; count=0; [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"; count=$((count + 1)); printf "%s" "$count" > "$count_file"\n'
+            '      if (( count > 1 )); then\n'
+            '        if [[ "${FRESH_PATH_FAIL:-0}" == "1" ]]; then echo "fresh package-path RPC failure" >&2; exit 8; fi\n'
+            '        if [[ "${FRESH_PATH_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$FRESH_PATH_RESPONSE"; exit 0; fi\n'
+            '      fi\n'
+            '      printf \'%s\' ' + path_output + ' ;;\n'
+            '    *) exit 2 ;;\n'
+            '  esac\n'
+            'elif [[ "$1" == "maketx" ]]; then\n'
+            '  cat >> "$STUB_STDIN"\n'
+            '  if [[ " $* " == *" -simulate only "* ]]; then\n'
+            '    printf \'%s\' ' + simulation_output + '\n'
+            '  else if [[ "${BROADCAST_FAIL:-0}" == "1" ]]; then echo "broadcast RPC failure" >&2; exit 9; '
+            'elif [[ "${BROADCAST_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$BROADCAST_RESPONSE"; '
+            'else printf \'OK!\\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\\n\'; fi; fi\n'
+            'fi\n',
+        )
+
+    def test_mainnet_deploy_defaults_to_simulation_only(self):
+        self.prepare_mainnet_deploy()
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = self.log_lines()
+        maketx = [line for line in lines if line.startswith("gnokey maketx addpkg")]
+        self.assertEqual(len(maketx), 1, lines)
+        self.assertIn("-simulate only", maketx[0])
+        self.assertIn("-chainid gnoland-1", maketx[0])
+        self.assertIn("-remote https://rpc.gno.land:443", maketx[0])
+        self.assertIn("DEPLOY LOTBOOK MAINNET PERMANENTLY", r.stdout)
+        self.assertNotIn("fake-pass", self.stub_log.read_text(encoding="utf-8"))
+        self.assertEqual(self.stub_stdin.read_text(encoding="utf-8"), "fake-pass\n")
+
+    def test_mainnet_deploy_still_simulates_when_balance_is_unconfirmed(self):
+        self.prepare_mainnet_deploy(balance="")
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("simulation is read-only", r.stdout)
+        self.assertEqual(
+            sum(line.startswith("gnokey maketx addpkg") for line in self.log_lines()), 1
+        )
+
+    def test_mainnet_deploy_never_broadcasts_with_unconfirmed_balance(self):
+        self.prepare_mainnet_deploy(balance="")
+        r = self.run_script(
+            "deploy_mainnet.sh",
+            "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            script_args=("--broadcast",),
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("balance is empty or unconfirmed", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") and "-simulate only" not in line for line in self.log_lines()))
+
+    def test_mainnet_deploy_requires_balance_and_separate_broadcast_confirmation(self):
+        self.prepare_mainnet_deploy(balance="1000000ugnot")
+        r = self.run_script("deploy_mainnet.sh", script_args=("--broadcast",))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("insufficient", r.stderr.lower())
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") and "-simulate only" not in line for line in self.log_lines()))
+
+    def test_mainnet_deploy_refuses_an_already_used_permanent_path(self):
+        self.prepare_mainnet_deploy(paths=f"gno.land/r/{VALID_ADDR}/lotbook")
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("already exists", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") for line in self.log_lines()))
+
+    def test_mainnet_deploy_rejects_inconsistent_simulation_cost(self):
+        self.prepare_mainnet_deploy(
+            simulation_response=(
+                "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\n"
+                "STORAGE FEE: 2700000ugnot\nTOTAL TX COST: 1ugnot\nTX HASH:\n"
+            )
+        )
+        r = self.run_script(
+            "deploy_mainnet.sh",
+            "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            script_args=("--broadcast",),
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("could not parse simulation", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") and "-simulate only" not in line for line in self.log_lines()))
+
+    def test_mainnet_deploy_rejects_nonempty_simulation_hash(self):
+        self.prepare_mainnet_deploy(simulation_response=(
+            "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\n"
+            "STORAGE FEE: 2700000ugnot\nTOTAL TX COST: 2744000ugnot\nTX HASH: unexpected\n"
+        ))
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("does not prove a read-only", r.stderr)
+
+    def test_mainnet_deploy_rejects_malformed_package_path_response(self):
+        self.prepare_mainnet_deploy(qpaths_response="not a gnokey response\n")
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("response is malformed", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") for line in self.log_lines()))
+
+    def test_mainnet_deploy_rejects_invalid_gas_price_before_simulation(self):
+        self.prepare_mainnet_deploy(gas_price_response='height: 0\ndata: "unexpected"\n')
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("could not parse live mainnet gas-price unit", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") for line in self.log_lines()))
+
+    def test_mainnet_deploy_rejects_invalid_deposit_before_simulation(self):
+        self.prepare_mainnet_deploy(deposit_response='height: 0\ndata: "unexpected"\n')
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("could not parse live mainnet storage-deposit limit", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") for line in self.log_lines()))
+
+    def test_mainnet_deploy_rejects_simulation_without_ok_marker(self):
+        self.prepare_mainnet_deploy(
+            simulation_response=(
+                "GAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT:     0\n"
+                "STORAGE FEE: 2700000ugnot\nTOTAL TX COST: 2744000ugnot\nTX HASH:     \n"
+            )
+        )
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("simulation output was incomplete", r.stderr)
+
+    def test_mainnet_deploy_refuses_failed_fresh_balance_recheck(self):
+        self.prepare_mainnet_deploy()
+        r = self.run_script(
+            "deploy_mainnet.sh",
+            "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            script_args=("--broadcast",),
+            FRESH_BALANCE_FAIL="1",
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("balance query failed", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") and "-simulate only" not in line for line in self.log_lines()))
+
+    def test_mainnet_deploy_refuses_balance_drop_during_fresh_recheck(self):
+        self.prepare_mainnet_deploy()
+        r = self.run_script(
+            "deploy_mainnet.sh",
+            "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            script_args=("--broadcast",),
+            FRESH_BALANCE_RESPONSE='height: 0\ndata: "2748399ugnot"\n',
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("below the required amount", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") and "-simulate only" not in line for line in self.log_lines()))
+
+    def test_mainnet_deploy_refuses_failed_fresh_path_recheck(self):
+        self.prepare_mainnet_deploy()
+        r = self.run_script(
+            "deploy_mainnet.sh",
+            "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            script_args=("--broadcast",),
+            FRESH_PATH_RESPONSE=f'height: 0\ndata: "gno.land/r/{VALID_ADDR}/lotbook"\n',
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("package path appeared", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") and "-simulate only" not in line for line in self.log_lines()))
+
+    def test_mainnet_deploy_refuses_changed_fresh_gas_price(self):
+        self.prepare_mainnet_deploy()
+        r = self.run_script(
+            "deploy_mainnet.sh",
+            "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            script_args=("--broadcast",),
+            FRESH_GAS_PRICE_RESPONSE='height: 0\ndata: {"gas":"1000","price":"2ugnot"}\n',
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("gas price changed", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") and "-simulate only" not in line for line in self.log_lines()))
+
+    def test_mainnet_deploy_normalizes_leading_zeroes_in_gas_price(self):
+        self.prepare_mainnet_deploy(gas_price_response='height: 0\ndata: {"gas":"01000","price":"01ugnot"}\n')
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        maketx = next(line for line in self.log_lines() if line.startswith("gnokey maketx addpkg"))
+        self.assertIn("-gas-fee 44000ugnot", maketx)
+
+    def test_mainnet_deploy_rejects_oversized_gas_price_number(self):
+        self.prepare_mainnet_deploy(gas_price_response='height: 0\ndata: {"gas":"10000000000000000","price":"1ugnot"}\n')
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("invalid live mainnet gas-price unit", r.stderr)
+
+    def test_mainnet_deploy_rejects_gas_fee_above_absolute_ceiling(self):
+        self.prepare_mainnet_deploy(gas_price_response='height: 0\ndata: {"gas":"1000","price":"23ugnot"}\n')
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("safety ceiling", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") for line in self.log_lines()))
+
+    def test_mainnet_deploy_detects_package_path_with_crlf_and_trailing_space(self):
+        self.prepare_mainnet_deploy(qpaths_response=f'height: 0\ndata: "gno.land/r/{VALID_ADDR}/lotbook" \r\n')
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("already exists", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") for line in self.log_lines()))
+
+    def test_mainnet_deploy_refuses_when_another_process_holds_the_lock(self):
+        self.prepare_mainnet_deploy()
+        lock_path = self.root / ".tmp" / f"deploy-mainnet-{VALID_ADDR}.lock"
+        lock_path.touch()
+        with lock_path.open() as lock_file:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            r = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("another Lotbook mainnet deploy is active", r.stderr)
+        self.assertEqual(self.log_lines(), [])
+
+    def test_mainnet_deploy_broadcasts_only_after_phrase_and_verified_balance(self):
+        self.prepare_mainnet_deploy()
+        r = self.run_script("deploy_mainnet.sh", "DEPLOY LOTBOOK MAINNET PERMANENTLY\n", script_args=("--broadcast",))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = self.log_lines()
+        broadcasts = [line for line in lines if line.startswith("gnokey maketx addpkg") and "-simulate only" not in line]
+        self.assertEqual(len(broadcasts), 1, lines)
+        self.assertIn("-chainid gnoland-1", broadcasts[0])
+        self.assertIn("-max-deposit 2700000ugnot", broadcasts[0])
+        self.assertIn("-gas-fee 44000ugnot", broadcasts[0])
+        self.assertIn("TX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", r.stdout)
+
+    def test_mainnet_deploy_broadcasts_at_exact_required_balance_boundary(self):
+        self.prepare_mainnet_deploy(balance="2748400ugnot")
+        r = self.run_script(
+            "deploy_mainnet.sh",
+            "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            script_args=("--broadcast",),
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        broadcasts = [line for line in self.log_lines() if line.startswith("gnokey maketx addpkg") and "-simulate only" not in line]
+        self.assertEqual(len(broadcasts), 1, self.log_lines())
+
+    def test_mainnet_deploy_rejects_wrong_phrase(self):
+        self.prepare_mainnet_deploy()
+        r = self.run_script("deploy_mainnet.sh", "NO\n", script_args=("--broadcast",))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("confirmation not received", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") and "-simulate only" not in line for line in self.log_lines()))
+
+    def test_mainnet_deploy_requires_broadcast_transaction_hash(self):
+        self.prepare_mainnet_deploy()
+        r = self.run_script(
+            "deploy_mainnet.sh",
+            "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            script_args=("--broadcast",),
+            BROADCAST_RESPONSE="OK!\nTX HASH: \n",
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("no transaction hash", r.stderr)
+
+    def test_mainnet_deploy_rejects_broadcast_without_success_marker(self):
+        self.prepare_mainnet_deploy()
+        r = self.run_script(
+            "deploy_mainnet.sh",
+            "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            script_args=("--broadcast",),
+            BROADCAST_RESPONSE="TX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n",
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("response was incomplete", r.stderr)
+
+    def test_mainnet_deploy_rejects_malformed_broadcast_hash(self):
+        self.prepare_mainnet_deploy()
+        r = self.run_script(
+            "deploy_mainnet.sh",
+            "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            script_args=("--broadcast",),
+            BROADCAST_RESPONSE="OK!\nTX HASH: fake-hash\n",
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("base64 transaction hash was malformed", r.stderr)
+
+    def test_mainnet_deploy_reports_failed_broadcast_rpc(self):
+        self.prepare_mainnet_deploy()
+        r = self.run_script(
+            "deploy_mainnet.sh",
+            "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            script_args=("--broadcast",),
+            BROADCAST_FAIL="1",
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("inspect the RPC receipt", r.stderr)
+
+    def test_mainnet_deploy_rejects_oversized_deposit_and_balance_values_cleanly(self):
+        self.prepare_mainnet_deploy(deposit_response='height: 0\ndata: "10000000000000000ugnot"\n')
+        deposit_result = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(deposit_result.returncode, 0)
+        self.assertIn("could not parse live mainnet storage-deposit limit", deposit_result.stderr)
+
+        self.stub_log.unlink(missing_ok=True)
+        Path(str(self.stub_log) + ".balance-count").unlink(missing_ok=True)
+        Path(str(self.stub_log) + ".paths-count").unlink(missing_ok=True)
+        Path(str(self.stub_log) + ".gas-price-count").unlink(missing_ok=True)
+        self.prepare_mainnet_deploy()
+        balance_result = self.run_script(
+            "deploy_mainnet.sh",
+            "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            script_args=("--broadcast",),
+            FRESH_BALANCE_RESPONSE='height: 0\ndata: "10000000000000000ugnot"\n',
+        )
+        self.assertNotEqual(balance_result.returncode, 0)
+        self.assertIn("fresh mainnet balance is empty or below", balance_result.stderr)
+
+    def test_mainnet_deploy_rejects_malformed_fresh_gas_price(self):
+        self.prepare_mainnet_deploy()
+        r = self.run_script(
+            "deploy_mainnet.sh",
+            "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            script_args=("--broadcast",),
+            FRESH_GAS_PRICE_RESPONSE='height: 0\ndata: "unexpected"\n',
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("gas-price unit is malformed", r.stderr)
+
+    def test_mainnet_deploy_rejects_zero_fresh_gas_price_unit(self):
+        self.prepare_mainnet_deploy()
+        r = self.run_script(
+            "deploy_mainnet.sh",
+            "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            script_args=("--broadcast",),
+            FRESH_GAS_PRICE_RESPONSE='height: 0\ndata: {"gas":"0","price":"1ugnot"}\n',
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("outside the allowed bounds", r.stderr)
+
+    def test_mainnet_deploy_rejects_oversized_fresh_gas_price(self):
+        self.prepare_mainnet_deploy()
+        r = self.run_script(
+            "deploy_mainnet.sh",
+            "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            script_args=("--broadcast",),
+            FRESH_GAS_PRICE_RESPONSE='height: 0\ndata: {"gas":"1000","price":"10000000000000000ugnot"}\n',
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("gas price is invalid", r.stderr)
+
+    def test_mainnet_deploy_rejects_storage_fee_above_simulation_deposit_cap(self):
+        self.prepare_mainnet_deploy(
+            deposit_response='height: 0\ndata: "1000000ugnot"\n',
+        )
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("could not parse simulation storage fee", r.stderr)
+
+    def test_mainnet_deploy_rejects_nonzero_simulation_height(self):
+        self.prepare_mainnet_deploy(
+            simulation_response=(
+                "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 1\n"
+                "STORAGE FEE: 2700000ugnot\nTOTAL TX COST: 2744000ugnot\nTX HASH: \n"
+            )
+        )
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("does not prove a read-only", r.stderr)
 
     # -- gen_testnet_key.sh ---------------------------------------------
     def test_gen_key_reuses_existing_key(self):
