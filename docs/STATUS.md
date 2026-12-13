@@ -2,6 +2,17 @@
 
 Last reviewed: 2026-12-13
 
+## Claude Round 30 preparation — 2026-12-13
+
+Revalidated the exact smoke-patch review copy against its per-file source map:
+115 expected files, 115 present, no mismatches, omissions, or extras. The copy
+excludes `DAVI_ACAO.md`, ignored toolchains/caches, credentials, and other
+projects; it has no `.git` metadata, so a Git-history audit is out of scope.
+Prepared a read-only adversarial review request at
+`docs/reviews/2026-12-13_claude_round30_request.md`. No tests were rerun in this
+step, no code changed, and Claude has not reviewed this candidate. The request
+is queued for after the recorded Claude quota reset on 2026-12-15 16:00 BRT.
+
 ## Evidence update — 2026-12-13
 
 - Historical Muse Spark Round 20 review: its earlier core-contract snapshot passed a static review and recorded 66/66 Gno tests. That count is for the Round-20 snapshot only; the current code/test input fingerprint below has 70 Gno tests. Round 20 was not Claude approval or release clearance. Evidence: `docs/reviews/2026-12-13_muse_round20_core.md`.
