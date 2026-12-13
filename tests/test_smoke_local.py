@@ -13,6 +13,18 @@ class SmokeHelperTests(unittest.TestCase):
         # Printed by chain.PackageAddress under gno 1.8.0.
         self.assertEqual(smoke.package_address("gno.land/r/dev/lotbook"), "g1xf28gl0sdk269gkj2myw2tepsnf9u9jzwkyq89")
 
+    def test_sealed_smoke_reveal_window_meets_the_contract_minimum(self):
+        commit_duration_sec, reveal_duration_sec = smoke.sealed_auction_durations()
+
+        self.assertGreater(commit_duration_sec, 0)
+        self.assertGreaterEqual(reveal_duration_sec, smoke.minimum_sealed_reveal_duration())
+
+    def test_english_smoke_wait_includes_ant_snipe_extension_and_margin(self):
+        wait_sec = smoke.english_settlement_wait_sec()
+        extension_sec = smoke.anti_snipe_extension_duration()
+
+        self.assertGreaterEqual(wait_sec, extension_sec + 30)
+
     def test_deploy_limits_are_read_from_the_deploy_script(self):
         for name in ("GAS_FEE_UGNOT", "GAS_WANTED", "MAX_DEPOSIT_UGNOT"):
             self.assertGreater(int(smoke.deploy_limit(name)), 0)

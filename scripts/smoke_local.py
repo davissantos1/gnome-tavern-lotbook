@@ -54,6 +54,30 @@ def deploy_limit(name):
     return re.search(rf"^readonly {name}=(\d+)$", text, re.M).group(1)
 
 
+def contract_duration(constant_name):
+    source = (ROOT / "realms" / "lotbook" / "lotbook.gno").read_text(encoding="utf-8")
+    match = re.search(rf"^const {re.escape(constant_name)} int64 = (\d+)$", source, re.M)
+    if not match:
+        raise ValueError(f"{constant_name} is missing from lotbook.gno")
+    return int(match.group(1))
+
+
+def minimum_sealed_reveal_duration():
+    return contract_duration("minimumSealedRevealDurationSec")
+
+
+def sealed_auction_durations():
+    return 25, minimum_sealed_reveal_duration()
+
+
+def anti_snipe_extension_duration():
+    return contract_duration("antiSnipeExtensionSec")
+
+
+def english_settlement_wait_sec():
+    return anti_snipe_extension_duration() + 30
+
+
 class Chain:
     def __init__(self, home):
         self.home = home
@@ -131,7 +155,9 @@ def run(chain, pkg):
 
     pending = lambda name: chain.number(f'{pkg}.PendingOf("{chain.address[name]}")')
     chain.call("seller", pkg, "CreateLot", "Field camera", "demo", 1000, 10, 3600)
-    chain.call("seller", pkg, "CreateSealedLot", "Sealed lot", "demo", 50, 100, 25, 25)
+    commit_duration_sec, reveal_duration_sec = sealed_auction_durations()
+    chain.call("seller", pkg, "CreateSealedLot", "Sealed lot", "demo", 50, 100,
+               commit_duration_sec, reveal_duration_sec)
     opened = time.time()
     commitment = {
         name: re.search(r'\("([0-9a-f]{64})" string\)', chain.evaluate(
@@ -154,11 +180,12 @@ def run(chain, pkg):
     expect("catalog link stays in the realm", f'href="{path}:lot/1"' in catalog, True)
     expect("lot page opens through that link", "Field camera" in fetch(f"{path}:lot/1"), True)
 
-    time.sleep(max(0, 27 - (time.time() - opened)))
+    time.sleep(max(0, commit_duration_sec + 2 - (time.time() - opened)))
     chain.call("bob", pkg, "RevealSealedBid", 2, 60, "salt-bob")
     chain.call("alice", pkg, "RevealSealedBid", 2, 80, "salt-alice")
     expect("displaced sealed leader is refunded at reveal", pending("bob"), 100)
-    time.sleep(max(0, 52 - (time.time() - opened)))
+    settle_at = commit_duration_sec + reveal_duration_sec + 2
+    time.sleep(max(0, settle_at - (time.time() - opened)))
     chain.call("seller", pkg, "SettleSealedLot", 2)
     expect("sealed winner gets the change", pending("alice"), 20)
     chain.call("bob", pkg, "Withdraw")
@@ -171,7 +198,7 @@ def run(chain, pkg):
     expect("outbid English bidder is credited", pending("alice"), 1020)
     chain.call("alice", pkg, "Withdraw")
     expect("withdraw clears the English refund", pending("alice"), 0)
-    time.sleep(max(0, 125 - (time.time() - bid_at)))
+    time.sleep(max(0, english_settlement_wait_sec() - (time.time() - bid_at)))
     chain.call("seller", pkg, "Settle", 3)
     expect("English lot settled", "settled" in fetch(f"{path}:lot/3"), True)
     expect("realm holds nothing after all payouts", held(), 0)

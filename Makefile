@@ -54,7 +54,7 @@ sbom: ## Generate an SBOM into dist/sbom.json (needs syft)
 mutation: ## Mutation testing of the Gno realm (N3, goal >=80% killed)
 	python3 -B scripts/mutate_realm.py
 
-smoke: ## End-to-end transactions on a throwaway local gnodev node (~4 min)
+smoke: ## End-to-end transactions on a throwaway local gnodev node (~8 min)
 	python3 -B scripts/smoke_local.py
 
 review: ## Cross-review: make review CONSTRUTOR=codex REVISOR=agy MARCO=m1 [FRIA=--fria]
