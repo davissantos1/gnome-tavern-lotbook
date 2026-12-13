@@ -50,7 +50,7 @@ func TestBidHistoryWindowNeverBlocksBids(cur realm, t *testing.T) {
 func TestSealedAuctionHasNoParticipantCap(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateSealedLot(cross(cur), "Sealed without cap", "", 10, 20, 60, 60)
+	id := CreateSealedLot(cross(cur), "Sealed without cap", "", 10, 20, 60, 300)
 	const participants = 80
 	for i := 0; i < participants; i++ {
 		user := address("test-only-key-" + strconv.Itoa(i))
@@ -78,7 +78,7 @@ func TestSealedAuctionHasNoParticipantCap(cur realm, t *testing.T) {
 func TestOutbidRevealIsRefundedWithoutWaitingForSettlement(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateSealedLot(cross(cur), "Refunds", "", 10, 100, 60, 60)
+	id := CreateSealedLot(cross(cur), "Refunds", "", 10, 100, 60, 300)
 	users := []address{bidder1, bidder2, bidder3}
 	amounts := []int64{40, 70, 5}
 	for i, user := range users {
@@ -120,7 +120,7 @@ func TestSealedTieGoesToSmallestAddressInAnyRevealOrder(cur realm, t *testing.T)
 	for _, order := range [][]address{{small, large}, {large, small}} {
 		resetTestState()
 		testing.SetRealm(testing.NewUserRealm(seller))
-		id := CreateSealedLot(cross(cur), "Tie", "", 10, 20, 60, 60)
+		id := CreateSealedLot(cross(cur), "Tie", "", 10, 20, 60, 300)
 		for _, user := range order {
 			testing.SetRealm(testing.NewUserRealm(user))
 			sendAs(user, 20)

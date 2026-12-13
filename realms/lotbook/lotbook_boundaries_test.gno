@@ -82,16 +82,17 @@ func TestSealedParameterBoundaries(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
 	now := time.Now().Unix()
-	CreateSealedLot(cross(cur), "smallest", "", 1, 1, 1, 1)
-	CreateSealedLot(cross(cur), "long commit", "", 1, 1, maxAmount-now-1, 1)
+	CreateSealedLot(cross(cur), "smallest", "", 1, 1, 1, 300)
+	CreateSealedLot(cross(cur), "long commit", "", 1, 1, maxAmount-now-301, 300)
 	CreateSealedLot(cross(cur), "long reveal", "", 1, 1, 1, maxAmount-now-1)
 	const message = "invalid sealed auction parameters"
-	uassert.AbortsWithMessage(t, cur, message, func() { CreateSealedLot(cross(cur), "x", "", 0, 1, 1, 1) })
-	uassert.AbortsWithMessage(t, cur, message, func() { CreateSealedLot(cross(cur), "x", "", 2, 1, 1, 1) })
-	uassert.AbortsWithMessage(t, cur, message, func() { CreateSealedLot(cross(cur), "x", "", 1, 1, 0, 1) })
+	uassert.AbortsWithMessage(t, cur, message, func() { CreateSealedLot(cross(cur), "x", "", 0, 1, 1, 300) })
+	uassert.AbortsWithMessage(t, cur, message, func() { CreateSealedLot(cross(cur), "x", "", 2, 1, 1, 300) })
+	uassert.AbortsWithMessage(t, cur, message, func() { CreateSealedLot(cross(cur), "x", "", 1, 1, 0, 300) })
 	uassert.AbortsWithMessage(t, cur, message, func() { CreateSealedLot(cross(cur), "x", "", 1, 1, 1, 0) })
+	uassert.AbortsWithMessage(t, cur, message, func() { CreateSealedLot(cross(cur), "x", "", 1, 1, 1, 299) })
 	const overflow = "sealed auction duration overflow"
-	uassert.AbortsWithMessage(t, cur, overflow, func() { CreateSealedLot(cross(cur), "x", "", 1, 1, maxAmount-now+1, 1) })
+	uassert.AbortsWithMessage(t, cur, overflow, func() { CreateSealedLot(cross(cur), "x", "", 1, 1, maxAmount-now+1, 300) })
 	uassert.AbortsWithMessage(t, cur, overflow, func() { CreateSealedLot(cross(cur), "x", "", 1, 1, 1, maxAmount-now) })
 }
 
@@ -226,6 +227,20 @@ func TestCatalogPageEdges(cur realm, t *testing.T) {
 	createPlainLots(cross(cur), 1) // lot 51
 	if !strings.Contains(Render(""), ":page/2)") || !strings.Contains(Render("page/2"), ":lot/1)") {
 		t.Fatal("lot 51 opens a second page")
+	}
+}
+
+func TestCatalogShowsBothSealedDeadlines(cur realm, t *testing.T) {
+	defer resetTestState()
+	id := sealedLot(cross(cur))
+	commitEndsAt := int64(1790000000)
+	revealEndsAt := int64(1790000300)
+	lots[id].CommitEndsAt = commitEndsAt
+	lots[id].RevealEndsAt = revealEndsAt
+	catalog := Render("")
+	want := "commit " + formatTime(commitEndsAt) + "; reveal ends " + formatTime(revealEndsAt)
+	if !strings.Contains(catalog, want) {
+		t.Fatalf("sealed lot catalog row must distinguish commit and final deadlines; want %q in:\n%s", want, catalog)
 	}
 }
 

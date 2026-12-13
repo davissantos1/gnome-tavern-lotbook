@@ -17,6 +17,7 @@ const ugnot = "ugnot"
 // two minutes. Repeated late bids can extend it again.
 const antiSnipeWindowSec int64 = 120
 const antiSnipeExtensionSec int64 = 120
+const minimumSealedRevealDurationSec int64 = 300
 
 const historyWindow = 128
 const catalogPageSize = 50
@@ -132,7 +133,15 @@ func checkedDeadline(now, durationSec int64) (int64, bool) {
 }
 
 func withinAntiSnipeWindow(now, endsAt int64) bool {
-	return endsAt-now <= antiSnipeWindowSec
+	return endsAt > now && endsAt-now <= antiSnipeWindowSec
+}
+
+func antiSnipeExtensionDeadline(now int64) int64 {
+	endsAt, valid := checkedDeadline(now, antiSnipeExtensionSec)
+	if !valid {
+		panic("auction extension overflow")
+	}
+	return endsAt
 }
 
 // CreateLot opens an English auction. durationSec is counted from time.Now().
@@ -173,7 +182,7 @@ func CreateSealedLot(cur realm, title, description string, reserve, deposit, com
 	_ = requireUser(prev.IsUserCall(), prev.Address())
 	validateLotText(title, description)
 	title = strings.TrimSpace(title)
-	if reserve <= 0 || deposit < reserve || commitDurationSec <= 0 || revealDurationSec <= 0 {
+	if reserve <= 0 || deposit < reserve || commitDurationSec <= 0 || revealDurationSec < minimumSealedRevealDurationSec {
 		panic("invalid sealed auction parameters")
 	}
 	now := time.Now().Unix()
@@ -352,7 +361,7 @@ func Bid(cur realm, lotID int) {
 	}
 	now := time.Now().Unix()
 	if withinAntiSnipeWindow(now, lot.EndsAt) {
-		lot.EndsAt = now + antiSnipeExtensionSec
+		lot.EndsAt = antiSnipeExtensionDeadline(now)
 	}
 	if lot.HighestBid > 0 && lot.HighestBidder != "" {
 		addPending(lot.HighestBidder, lot.HighestBid)
@@ -450,7 +459,7 @@ func formatTime(ts int64) string {
 // escapeMarkdownText keeps user supplied lot text from changing the structure
 // of gnoweb pages (for example, forging links or adding catalog rows).
 func escapeMarkdownText(value string) string {
-	return strings.NewReplacer(
+	escaped := strings.NewReplacer(
 		"\r", " ",
 		"\n", " ",
 		"\\", "\\\\",
@@ -467,7 +476,56 @@ func escapeMarkdownText(value string) string {
 		">", "&gt;",
 		"|", "\\|",
 		"~", "\\~",
+		"@", "\\@",
+		"$", "\\$",
 	).Replace(value)
+	return escapeLeadingBlockMarker(escapeLeadingIndent(escaped))
+}
+
+func escapeLeadingIndent(value string) string {
+	columns := 0
+	for i := 0; i < len(value); i++ {
+		switch value[i] {
+		case ' ':
+			columns++
+		case '\t':
+			columns += 4 - columns%4
+		default:
+			if columns >= 4 {
+				return "\u00a0" + value[1:]
+			}
+			return value
+		}
+	}
+	if columns >= 4 {
+		return "\u00a0" + value[1:]
+	}
+	return value
+}
+
+func escapeLeadingBlockMarker(value string) string {
+	trimmed := strings.TrimLeft(value, " \t")
+	start := len(value) - len(trimmed)
+	if len(trimmed) == 1 && (trimmed[0] == '-' || trimmed[0] == '+') {
+		return value[:start] + "\\" + value[start:]
+	}
+	if len(trimmed) >= 2 && (trimmed[0] == '-' || trimmed[0] == '+') && (trimmed[1] == ' ' || trimmed[1] == '\t') {
+		return value[:start] + "\\" + value[start:]
+	}
+	if strings.Count(trimmed, "-") >= 3 && strings.Trim(trimmed, " \t-") == "" {
+		return value[:start] + "\\" + value[start:]
+	}
+	digits := 0
+	for digits < len(trimmed) && trimmed[digits] >= '0' && trimmed[digits] <= '9' {
+		digits++
+	}
+	if digits > 0 && digits <= 9 && digits < len(trimmed) && trimmed[digits] == '.' {
+		if digits+1 == len(trimmed) || trimmed[digits+1] == ' ' || trimmed[digits+1] == '\t' {
+			marker := start + digits
+			return value[:marker] + "\\" + value[marker:]
+		}
+	}
+	return value
 }
 
 // Render serves the catalog, older catalog pages, and lot details.
@@ -510,7 +568,7 @@ func renderCatalog(page int) string {
 		b.WriteString("_No lots yet._\n")
 		return b.String()
 	}
-	b.WriteString("| ID | Title | Auction | Status | Reserve | High bid | Ends (UTC) |\n")
+	b.WriteString("| ID | Title | Auction | Status | Reserve | High bid | Deadlines (UTC) |\n")
 	b.WriteString("| --- | --- | --- | --- | --- | --- | --- |\n")
 	for id := start; id > 0 && start-id < catalogPageSize; id-- {
 		lot := lots[id]
@@ -538,7 +596,14 @@ func renderCatalog(page int) string {
 			b.WriteString("—")
 		}
 		b.WriteString(" | ")
-		b.WriteString(formatTime(lot.EndsAt))
+		if lot.AuctionType == auctionSealed {
+			b.WriteString("commit ")
+			b.WriteString(formatTime(lot.CommitEndsAt))
+			b.WriteString("; reveal ends ")
+			b.WriteString(formatTime(lot.RevealEndsAt))
+		} else {
+			b.WriteString(formatTime(lot.EndsAt))
+		}
 		b.WriteString(" |\n")
 	}
 	if start > catalogPageSize {
@@ -566,15 +631,18 @@ func renderLot(lot *Lot) string {
 	b.WriteString(lot.AuctionType)
 	b.WriteString("\n- Reserve: ")
 	b.WriteString(formatUgnot(lot.Reserve))
-	b.WriteString("\n- Increment: ")
-	b.WriteString(formatUgnot(lot.Increment))
-	b.WriteString("\n- Ends: ")
-	b.WriteString(formatTime(lot.EndsAt))
 	if lot.AuctionType == auctionSealed {
 		b.WriteString("\n- Commit deadline: ")
 		b.WriteString(formatTime(lot.CommitEndsAt))
 		b.WriteString("\n- Reveal deadline: ")
 		b.WriteString(formatTime(lot.RevealEndsAt))
+	} else {
+		b.WriteString("\n- Increment: ")
+		b.WriteString(formatUgnot(lot.Increment))
+		b.WriteString("\n- Ends: ")
+		b.WriteString(formatTime(lot.EndsAt))
+	}
+	if lot.AuctionType == auctionSealed {
 		b.WriteString("\n- Fixed bidder deposit: ")
 		b.WriteString(formatUgnot(lot.Deposit))
 		b.WriteString("\n- Rule: unrevealed deposits are forfeited to the seller; revealed non-winners, including bids below reserve, can withdraw their deposit.")

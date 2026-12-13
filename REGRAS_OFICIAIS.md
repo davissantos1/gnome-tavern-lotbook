@@ -1,6 +1,6 @@
 # Official rules summary — Gnome Tavern Hackathon
 
-**Source:** official DoraHacks event page, checked in the browser on 2026-12-11: <https://dorahacks.io/hackathon/gnome-tavern/detail>. The page contains an update dated December 11 requiring mainnet deployment. Recheck this page immediately before release because the organizer may change dates or awards.
+**Source:** official DoraHacks event page, checked read-only in the browser on 2026-12-13: <https://dorahacks.io/hackathon/gnome-tavern/detail>. The December 11 update still requires mainnet deployment; the final deadline remains December 18, 2026 at 01:00 UTC. The second and final GNOT screening cutoff remains December 16, 2026 at 01:00 UTC, with the batch due by 13:00 UTC. The page was accessible at verification; recheck immediately before release because the organizer may change dates or awards.
 
 **Organizer:** GnoLand (BVI) Limited. DoraHacks hosts the event but is not its sponsor. This is a global, online hackathon with no required theme.
 

@@ -57,6 +57,22 @@ func TestCreateAndRender(cur realm, t *testing.T) {
 	}
 }
 
+func TestSealedDetailShowsOnlyExplicitCommitAndRevealDeadlines(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateSealedLot(cross(cur), "Sealed deadlines", "", 1, 1, 60, 300)
+	detail := Render(strconv.Itoa(id))
+	if strings.Contains(detail, "- Ends:") {
+		t.Fatalf("sealed detail must not label the commit deadline as the auction end:\n%s", detail)
+	}
+	if !strings.Contains(detail, "- Commit deadline:") || !strings.Contains(detail, "- Reveal deadline:") {
+		t.Fatalf("sealed detail must show both explicit phase deadlines:\n%s", detail)
+	}
+	if strings.Contains(detail, "- Increment:") {
+		t.Fatalf("sealed detail must not show an English-auction increment:\n%s", detail)
+	}
+}
+
 func TestCreateLotsAssignMonotonicIds(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
@@ -75,6 +91,16 @@ func TestDeadlineOverflowGuardAllowsExactMaximum(cur realm, t *testing.T) {
 	if _, ok := checkedDeadline(10, maxInt64-9); ok {
 		t.Fatal("deadline beyond max int64 must be rejected")
 	}
+	if _, ok := checkedDeadline(maxInt64-antiSnipeExtensionSec+1, antiSnipeExtensionSec); ok {
+		t.Fatal("anti-snipe extension beyond max int64 must be rejected")
+	}
+}
+
+func TestAntiSnipeExtensionOverflowAborts(cur realm, t *testing.T) {
+	maxInt64 := int64(^uint64(0) >> 1)
+	uassert.PanicsWithMessage(t, cur, "auction extension overflow", func() {
+		antiSnipeExtensionDeadline(maxInt64 - antiSnipeExtensionSec + 1)
+	})
 }
 
 func TestAntiSnipeWindowIncludesExactBoundary(cur realm, t *testing.T) {
@@ -84,6 +110,9 @@ func TestAntiSnipeWindowIncludesExactBoundary(cur realm, t *testing.T) {
 	}
 	if withinAntiSnipeWindow(now, now+antiSnipeWindowSec+1) {
 		t.Fatal("bid one second outside the anti-snipe window must not extend")
+	}
+	if withinAntiSnipeWindow(now, now) || withinAntiSnipeWindow(now, now-1) {
+		t.Fatal("expired auction deadlines must not be inside the anti-snipe window")
 	}
 }
 
@@ -236,14 +265,88 @@ func TestUnknownLotAndRender(cur realm, t *testing.T) {
 func TestRenderEscapesUserSuppliedMarkdown(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateLot(cross(cur), "Tool | [link](https://example.invalid)", "# forged heading\n| forged | row |", 10, 1, 3600)
+	id := CreateLot(cross(cur), "Tool | [link](https://example.invalid) @member", "# forged heading\n| forged | row | $x$", 10, 1, 3600)
 	catalog := Render("")
 	detail := Render(strconv.Itoa(id))
-	if strings.Contains(catalog, "Tool | [link]") || !strings.Contains(catalog, `Tool \| \[link\]\(https://example.invalid\)`) {
+	if strings.Contains(catalog, "Tool | [link]") || !strings.Contains(catalog, `Tool \| \[link\]\(https://example.invalid\) \@member`) {
 		t.Fatalf("catalog did not escape title markup:\n%s", catalog)
 	}
-	if strings.Contains(detail, "\n# forged heading") || strings.Contains(detail, "\n| forged | row |") || !strings.Contains(detail, `\# forged heading \| forged \| row \|`) {
+	if strings.Contains(detail, "\n# forged heading") || strings.Contains(detail, "\n| forged | row |") || !strings.Contains(detail, `\# forged heading \| forged \| row \| \$x\$`) {
 		t.Fatalf("detail did not escape description markup:\n%s", detail)
+	}
+}
+
+func TestRenderEscapesLeadingBlockMarkdownMarkers(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	for _, tc := range []struct {
+		description string
+		want        string
+	}{
+		{"-", `\-`},
+		{"- forged bullet", `\- forged bullet`},
+		{"+", `\+`},
+		{"+ forged bullet", `\+ forged bullet`},
+		{"\t- tab-indented bullet", `\- tab-indented bullet`},
+		{"\n- newline-indented bullet", `\- newline-indented bullet`},
+		{"---", `\---`},
+		{"--- heading", "--- heading"},
+		{". period prefix", ". period prefix"},
+		{"0. zero ordered item", `0\. zero ordered item`},
+		{"1. forged ordered item", `1\. forged ordered item`},
+		{"3.\ttab-separated ordered item", "3\\.\ttab-separated ordered item"},
+		{"2) parenthesized ordered item", `2\) parenthesized ordered item`},
+		{"123456789. nine-digit marker", `123456789\. nine-digit marker`},
+		{"1234567890. ten-digit text", "1234567890. ten-digit text"},
+		{"1.", `1\.`},
+		{"-item", "-item"},
+	} {
+		id := CreateLot(cross(cur), "Marker test", tc.description, 10, 1, 3600)
+		detail := Render(strconv.Itoa(id))
+		if !strings.Contains(detail, tc.want) {
+			t.Fatalf("leading block marker %q was not escaped in detail:\n%s", tc.description, detail)
+		}
+	}
+	if got := escapeMarkdownText("- "); got != `\- ` {
+		t.Fatalf("short unordered marker was not escaped: %q", got)
+	}
+	if got := escapeMarkdownText("-\t tab"); got != "\\-\t tab" {
+		t.Fatalf("tab-separated unordered marker was not escaped: %q", got)
+	}
+	if got := escapeMarkdownText("1.\tordered item"); got != "1\\.\tordered item" {
+		t.Fatalf("tab-separated ordered marker was not escaped: %q", got)
+	}
+	if got := escapeMarkdownText("123"); got != "123" {
+		t.Fatalf("digit-only text changed: %q", got)
+	}
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{"", ""},
+		{"\t- tab-indented bullet", "\u00a0- tab-indented bullet"},
+		{"    indented code", "\u00a0   indented code"},
+		{"    ", "\u00a0   "},
+		{"   ", "   "},
+		{"   \tindented code", "\u00a0  \tindented code"},
+		{"   - indented bullet", "   \\- indented bullet"},
+		{"\n\tindented code", "\u00a0\tindented code"},
+	} {
+		if got := escapeMarkdownText(tc.input); got != tc.want {
+			t.Fatalf("leading Markdown indentation for %q: got %q, want %q", tc.input, got, tc.want)
+		}
+	}
+	if got := escapeMarkdownText("\n- newline-indented bullet"); got != " \\- newline-indented bullet" {
+		t.Fatalf("newline-flattened list marker was not escaped: %q", got)
+	}
+	for _, raw := range []string{"-item", ". period prefix", "--- heading", "1234567890. ten-digit text"} {
+		if got := escapeMarkdownText(raw); got != raw {
+			t.Fatalf("non-marker text %q changed: %q", raw, got)
+		}
+	}
+	shortTitle := CreateLot(cross(cur), "-", "", 10, 1, 3600)
+	if !strings.Contains(Render(strconv.Itoa(shortTitle)), "# \\-\n") {
+		t.Fatal("single-character marker title should render without changing Markdown structure")
 	}
 }
 
@@ -504,7 +607,7 @@ func TestWithdrawAggregatesOutbidRefundsAcrossLots(cur realm, t *testing.T) {
 func TestSealedBidCommitRevealSlashAndSettle(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateSealedLot(cross(cur), "Sealed lot", "", 50, 100, 60, 60)
+	id := CreateSealedLot(cross(cur), "Sealed lot", "", 50, 100, 60, 300)
 	if GetLot(id).AuctionType != auctionSealed {
 		t.Fatal("auction type not stored")
 	}
@@ -586,7 +689,7 @@ func TestSealedBidCommitRevealSlashAndSettle(cur realm, t *testing.T) {
 func TestSealedBidRejectsBadDepositAndCommitment(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateSealedLot(cross(cur), "Sealed", "", 10, 20, 60, 60)
+	id := CreateSealedLot(cross(cur), "Sealed", "", 10, 20, 60, 300)
 	uassert.AbortsWithMessage(t, cur, "seller cannot bid", func() {
 		CommitSealedBid(cross(cur), id, SealedBidCommitment(id, seller, 10, "seller-salt"))
 	})
@@ -597,7 +700,7 @@ func TestSealedBidRejectsBadDepositAndCommitment(cur realm, t *testing.T) {
 	uassert.AbortsWithMessage(t, cur, "invalid sealed auction parameters", func() { CreateSealedLot(cross(cur), "bad", "", 30, 20, 1, 1) })
 	maxInt64 := int64(^uint64(0) >> 1)
 	uassert.AbortsWithMessage(t, cur, "sealed auction duration overflow", func() {
-		CreateSealedLot(cross(cur), "commit overflow", "", 10, 20, maxInt64, 1)
+		CreateSealedLot(cross(cur), "commit overflow", "", 10, 20, maxInt64, 300)
 	})
 	uassert.AbortsWithMessage(t, cur, "sealed auction duration overflow", func() {
 		CreateSealedLot(cross(cur), "reveal overflow", "", 10, 20, 1, maxInt64)
@@ -607,7 +710,7 @@ func TestSealedBidRejectsBadDepositAndCommitment(cur realm, t *testing.T) {
 func TestEnglishOnlyOperationsCannotStrandSealedDeposits(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateSealedLot(cross(cur), "Protected sealed lot", "", 10, 20, 60, 60)
+	id := CreateSealedLot(cross(cur), "Protected sealed lot", "", 10, 20, 60, 300)
 	secret := "protected-settlement-salt"
 	testing.SetRealm(testing.NewUserRealm(bidder1))
 	testing.SetOriginSend(ugnotCoins(20))
@@ -636,7 +739,7 @@ func TestEnglishOnlyOperationsCannotStrandSealedDeposits(cur realm, t *testing.T
 func TestSealedBidRejectsLateCommitAndInvalidRevealWithoutConsumingReveal(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateSealedLot(cross(cur), "Sealed boundaries", "", 10, 20, 60, 60)
+	id := CreateSealedLot(cross(cur), "Sealed boundaries", "", 10, 20, 60, 300)
 	hash := SealedBidCommitment(id, bidder1, 15, "boundary-salt")
 
 	// A commit at or after the deadline cannot enter the sealed auction.
@@ -670,7 +773,7 @@ func TestSealedBidRejectsLateCommitAndInvalidRevealWithoutConsumingReveal(cur re
 func TestSealedSettlementCannotPayTwice(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateSealedLot(cross(cur), "Settle once", "", 10, 20, 60, 60)
+	id := CreateSealedLot(cross(cur), "Settle once", "", 10, 20, 60, 300)
 	secret := "single-settlement-salt"
 	testing.SetRealm(testing.NewUserRealm(bidder1))
 	testing.SetOriginSend(ugnotCoins(20))
@@ -695,7 +798,7 @@ func TestSealedSettlementAllowsExactMaximumPayout(cur realm, t *testing.T) {
 	defer resetTestState()
 	maxInt64 := int64(^uint64(0) >> 1)
 	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateSealedLot(cross(cur), "Maximum payout", "", 1, 1, 60, 60)
+	id := CreateSealedLot(cross(cur), "Maximum payout", "", 1, 1, 60, 300)
 	lots[id].RevealEndsAt = time.Now().Unix() - 1
 	lots[id].HighestBid = maxInt64
 	testing.IssueCoins(pkgAddr(), ugnotCoins(maxInt64))
@@ -712,7 +815,7 @@ func TestSealedSettlementRejectsPayoutOverflowWithoutChangingState(cur realm, t 
 	defer resetTestState()
 	maxInt64 := int64(^uint64(0) >> 1)
 	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateSealedLot(cross(cur), "Payout overflow", "", 1, 1, 60, 60)
+	id := CreateSealedLot(cross(cur), "Payout overflow", "", 1, 1, 60, 300)
 	lots[id].RevealEndsAt = time.Now().Unix() - 1
 	lots[id].HighestBid = maxInt64
 	sealedBids[id][bidder1] = &SealedBid{}
@@ -731,7 +834,7 @@ func TestSealedSettlementRejectsPayoutOverflowWithoutChangingState(cur realm, t 
 func TestSealedBidTieBreakIsDeterministic(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateSealedLot(cross(cur), "Tied sealed lot", "", 10, 20, 60, 60)
+	id := CreateSealedLot(cross(cur), "Tied sealed lot", "", 10, 20, 60, 300)
 	amount := int64(15)
 	secret1, secret2 := "tie-salt-one", "tie-salt-two"
 
@@ -769,7 +872,7 @@ func TestSealedBidTieBreakIsDeterministic(cur realm, t *testing.T) {
 func TestBidRejectsSealedLot(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateSealedLot(cross(cur), "Sealed", "", 100, 200, 60, 60)
+	id := CreateSealedLot(cross(cur), "Sealed", "", 100, 200, 60, 300)
 	testing.SetRealm(testing.NewUserRealm(bidder1))
 	testing.SetOriginSend(ugnotCoins(150))
 	uassert.AbortsWithMessage(t, cur, "cannot place English bid on sealed-bid lot", func() { Bid(cross(cur), id) })
@@ -813,11 +916,11 @@ func TestLotTextByteLimits(cur realm, t *testing.T) {
 	title := strings.Repeat("é", 60)
 	description := strings.Repeat("é", 1000)
 	CreateLot(cross(cur), title, description, 1, 1, 60)
-	CreateSealedLot(cross(cur), title, description, 1, 2, 60, 60)
+	CreateSealedLot(cross(cur), title, description, 1, 2, 60, 300)
 	uassert.AbortsWithMessage(t, cur, "title too long", func() { CreateLot(cross(cur), title+"x", "", 1, 1, 60) })
 	uassert.AbortsWithMessage(t, cur, "description too long", func() { CreateLot(cross(cur), title, description+"x", 1, 1, 60) })
-	uassert.AbortsWithMessage(t, cur, "title too long", func() { CreateSealedLot(cross(cur), title+"x", "", 1, 2, 60, 60) })
-	uassert.AbortsWithMessage(t, cur, "description too long", func() { CreateSealedLot(cross(cur), title, description+"x", 1, 2, 60, 60) })
+	uassert.AbortsWithMessage(t, cur, "title too long", func() { CreateSealedLot(cross(cur), title+"x", "", 1, 2, 60, 300) })
+	uassert.AbortsWithMessage(t, cur, "description too long", func() { CreateSealedLot(cross(cur), title, description+"x", 1, 2, 60, 300) })
 	if nextID != 3 {
 		t.Fatal("rejected text allocated a lot")
 	}
@@ -826,7 +929,7 @@ func TestLotTextByteLimits(cur realm, t *testing.T) {
 func TestSealedSettlementPublishesWinner(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateSealedLot(cross(cur), "Sealed", "", 10, 20, 60, 60)
+	id := CreateSealedLot(cross(cur), "Sealed", "", 10, 20, 60, 300)
 	testing.SetRealm(testing.NewUserRealm(bidder1))
 	testing.SetOriginSend(ugnotCoins(20))
 	testing.IssueCoins(pkgAddr(), ugnotCoins(20))
@@ -844,7 +947,7 @@ func TestSealedSettlementPublishesWinner(cur realm, t *testing.T) {
 func TestBelowReserveRevealRefundsDeposit(cur realm, t *testing.T) {
 	defer resetTestState()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	id := CreateSealedLot(cross(cur), "Sealed", "", 50, 100, 60, 60)
+	id := CreateSealedLot(cross(cur), "Sealed", "", 50, 100, 60, 300)
 	testing.SetRealm(testing.NewUserRealm(bidder1))
 	testing.SetOriginSend(ugnotCoins(100))
 	testing.IssueCoins(pkgAddr(), ugnotCoins(100))

@@ -1,7 +1,7 @@
 # Common entry points. Fill in per-language commands.
 .DEFAULT_GOAL := help
 
-.PHONY: help smoke setup test lint fmt audit security secrets sbom mutation review dossie juiz gate gate-report review-pack hooks ci build deploy eval
+.PHONY: help smoke setup test lint fmt audit security secrets sbom mutation review dossie juiz gate gate-report review-pack hooks ci eval
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-10s %s\n", $$1, $$2}'
@@ -28,15 +28,6 @@ fmt: ## Auto-format the code
 audit: ## No third-party packages: fail if a dependency manifest appears without an audit step
 	@test -z "$$(git ls-files package.json requirements.txt pyproject.toml go.mod)" || { echo "dependency manifest found: add an audit step"; exit 1; }
 	@echo "no third-party dependency manifests; realm imports only the Gno standard library"
-
-# dist/PLACEHOLDER below makes upload-artifact/download-artifact round-trip in
-# cd.yml work out of the box; delete it once build produces a real artifact.
-build: ## Produce the release artifact in dist/
-	@mkdir -p dist
-	@echo "TODO: build artifact into dist/" | tee dist/PLACEHOLDER
-
-deploy: ## Deploy to $(ENV) (ENV=staging|production)
-	@echo "TODO: deploy to $(ENV)"
 
 eval: ## Run the frozen LLM eval set; report pass rate + cost/task per class
 	@echo "TODO: run eval against config/model-routing.yml (skip if no LLM calls)"

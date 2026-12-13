@@ -1,5 +1,6 @@
 import re
 import shlex
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -16,6 +17,18 @@ def commands():
 
 class ReadmeCommandTests(unittest.TestCase):
     """The published commands must be accepted by gnokey as written."""
+
+    def test_help_does_not_advertise_unimplemented_template_targets(self):
+        result = subprocess.run(
+            ["make", "help"],
+            cwd=README.parent,
+            capture_output=True,
+            check=True,
+            text=True,
+        )
+        targets = {line.split()[0] for line in result.stdout.splitlines() if line.strip()}
+        self.assertNotIn("build", targets)
+        self.assertNotIn("deploy", targets)
 
     def test_each_value_has_its_own_args_flag(self):
         for words in commands():

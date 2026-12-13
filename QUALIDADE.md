@@ -4,7 +4,7 @@ tipo: hackathon
 ---
 # Project quality
 
-Última revisão: 2026-11-25
+Last reviewed: 2026-12-13
 
 | Classification question | Lotbook |
 |---|---|
@@ -15,7 +15,7 @@ tipo: hackathon
 
 **N3** applies because of third-party escrow and irreversible contest actions. This is a judged hackathon. The rubric and judge-replication dependency are recorded in [STATUS](docs/STATUS.md).
 
-The archived milestone review identifies Forja as builder and agy as reviewer. Codex wrote and ran the follow-up regressions and fixes on 2026-11-25. The independent cold review and release security audit are outstanding.
+The archived milestone review identifies Forja as builder and agy as reviewer. Codex maintains the implementation and local regression work. Claude Round 18 (2026-12-13) gave the exact candidate at `758b559bb` a local technical/package PASS and a release-readiness FAIL. Its follow-up observations produced the current source-repository candidate; a fresh exact-candidate review is pending. The N3 gate still has archived critical/high release finding REV-08 open. The local security gate has passed after the current renderer and mutation-runner edits. An independent release security audit remains outstanding.
 
 Davi owns the wallet and faucet interaction, on-chain deployment, repository and demo publication, terms and contest submission, and any winner-only KYC or prize claim.
 

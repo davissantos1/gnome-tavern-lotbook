@@ -2,7 +2,7 @@
 
 Lotbook is an on-chain auction house built for the [Gnome Tavern](https://dorahacks.io/hackathon/gnome-tavern) hackathon on Gno.land. It supports English auctions with a reserve and minimum increment, plus sealed-bid auctions using commit-reveal. The project name does not use the disallowed `Gno` prefix.
 
-The realm renders a Markdown catalog and lot detail pages in gnoweb. Lot titles and descriptions are limited to 120 and 2,000 input bytes, respectively. The catalog labels each lot as `english` or `sealed-bid`, so bidders can identify its rules before opening it. The catalog shows 50 lots per page, newest first. Follow the next page link to see older lots. English auctions keep and display the latest 128 bids with UTC time, bidder address, and amount. Each new bid beyond that window replaces the oldest record. Sealed bids stay hidden during the commit phase; the page reports the highest valid reveal once the reveal phase begins, or says no valid reveals have arrived yet. After the reveal deadline, the lot page adds a seller summary with commitment, reveal, and forfeiture counts. After settlement or cancellation, the sealed phase label changes to `complete` instead of continuing to imply that settlement is pending.
+The realm renders a Markdown catalog and lot detail pages in gnoweb. Lot titles and descriptions are limited to 120 and 2,000 input bytes, respectively. The catalog labels each lot as `english` or `sealed-bid`, so bidders can identify its rules before opening it. The catalog shows 50 lots per page, newest first. Follow the next page link to see older lots. The catalog's `Deadlines (UTC)` column shows the single closing time for English lots and `commit <timestamp>; reveal ends <timestamp>` for sealed-bid lots. English auctions keep and display the latest 128 bids with UTC time, bidder address, and amount. Each new bid beyond that window replaces the oldest record. Sealed bids stay hidden during the commit phase; the page reports the highest valid reveal once the reveal phase begins, or says no valid reveals have arrived yet. After the reveal deadline, the lot page adds a seller summary with commitment, reveal, and forfeiture counts. After settlement or cancellation, the sealed phase label changes to `complete` instead of continuing to imply that settlement is pending.
 
 English bids accept only `ugnot`, so a mistaken multi-denomination transfer cannot leave an unrelated token trapped in the realm. Auction deadline creation and refund credits use checked `int64` arithmetic and abort before values can wrap.
 
@@ -12,9 +12,10 @@ User-supplied lot titles and descriptions are escaped before Markdown rendering.
 
 - **Refunds are pull-based.** Outbid bidders receive a credit and call `Withdraw` when ready. This keeps a new bid from making external payment calls and lets one withdrawal collect credits from multiple lots.
 - **The sealed deposit is fixed and public.** Each bidder escrows the same amount, while the bid and salt stay off-chain until reveal. A valid revealed bid cannot exceed the deposit. A positive bid below reserve can be revealed and refunded, but cannot win. Bidders receive a full withdrawal credit as soon as they reveal a losing bid or a later reveal displaces them. At settlement, the seller receives the winning bid and the winner receives a withdrawal credit for the unused deposit. A missing reveal forfeits the deposit.
-- **Deadlines use chain time.** English lots use `EndsAt`; sealed lots have separate commit and reveal deadlines. English bids in the final 120 seconds extend the deadline by 120 seconds. Settlement is permissionless after the relevant deadline.
-- **Pages are read-only views.** `Render` exposes the catalog, lot state, English bid history, and sealed phase. The commit phase deliberately omits bidder activity and bid values. Transactions are invoked separately through Gno tooling or a compatible wallet.
+- **Deadlines use chain time.** English lots use `EndsAt`; sealed lots have separate commit and reveal deadlines. An accepted English bid with 120 seconds or less remaining resets `EndsAt` to 120 seconds after that bid's chain time. Settlement is permissionless after the relevant deadline.
+- **Pages are read-only views.** `Render` exposes the catalog, lot state, English bid history, and sealed phase. The commit phase omits bidder activity and bid values from the realm page only; public chain transactions and addresses remain inspectable. Transactions are invoked separately through Gno tooling or a compatible wallet.
 - **State and failure behavior are explicit.** Lot status prevents repeat settlement/cancellation; refunds are zeroed before sending; integer additions are checked; incoming English bids and sealed deposits require exact `ugnot` transfers. A failed transaction reverts its state changes.
+- **Rendered text neutralizes gnoweb extensions.** User supplied `@mentions` and `$math$` are escaped and displayed as text, alongside Markdown and HTML structure characters.
 - **Auction operations are type-specific.** English `Bid`, `Settle`, and `Cancel` reject sealed-bid lots. This preserves the sealed reveal window and prevents a seller or caller from closing a lot while bidder deposits are escrowed.
 
 These choices keep the realm small and make the escrow and privacy rules visible in both tests and the gnoweb page. They also define the current product boundary: Lotbook auctions ugnot only and does not custody physical goods or arbitrate delivery disputes.
@@ -23,7 +24,13 @@ These choices keep the realm small and make the escrow and privacy rules visible
 
 Every bidder sends the same published deposit, so the transfer amount does not reveal their bid. The bidder calls `SealedBidCommitment(lotID, bidder, amount, salt)` locally and keeps the salt private. During the commit phase, they call `CommitSealedBid` with the resulting hash and send exactly the lot's fixed deposit. During the reveal window, they call `RevealSealedBid` with the amount and salt.
 
+## Minimum reveal window
+
+A sealed lot's reveal period must be at least **300 seconds** (5 minutes). `CreateSealedLot` rejects any `revealDurationSec` below this minimum with `"invalid sealed auction parameters"`. Bids revealed within the window are valid; unrevealed deposits are forfeited to the seller at settlement.
+
 The versioned commitment is SHA-256 of `lotbook-sealed-v1|lotID|address|amount|salt`. Use a strong, unique random salt for each lot. Sealed auctions accept any number of bidders. Reveals update the leader and credit non-winners, so settlement takes constant time regardless of participation. After the reveal window, `SettleSealedLot` pays the winning bid and unrevealed deposits to the seller and credits the winner’s unused deposit for withdrawal. Ties go to the lexicographically smallest address.
+
+The salt must be generated with a cryptographically secure random source, kept private until reveal, and unique for each lot. The contract cannot enforce salt entropy; weak or reused salts can make a commitment guessable. Sealed bidding also does not prevent Sybil bidders from using multiple addresses.
 
 ## Calling the realm
 
@@ -98,7 +105,7 @@ gnokey maketx call -pkgpath "$LOTBOOK_PATH" -func SettleSealedLot \
 
 ## Local development (no faucet)
 
-The user-local toolchain is installed in `~/.gno/bin` (v1.8.0), with `GNOROOT` at `~/.gno/src`. `make setup` installs verified Gno v1.8.1 and Gitleaks 8.30.1 binaries in the ignored `.tmp/gno-toolchain` directory; use `GNO_INSTALL_ROOT="$PWD/.tmp/gno-toolchain"` when running CI-equivalent checks or deployment scripts.
+The pre-existing user-local toolchain in `~/.gno/bin` is v1.8.0. CI-equivalent checks use the verified Gno v1.8.1 toolchain installed by `make setup` in the ignored `.tmp/gno-toolchain` directory; set `GNO_INSTALL_ROOT="$PWD/.tmp/gno-toolchain"` when running those checks or deployment scripts.
 
 ```bash
 source scripts/env.sh

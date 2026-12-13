@@ -152,6 +152,7 @@ EOF
 
 echo "Simulating mainnet addpkg for $pkgpath (no transaction will be broadcast)..."
 simulation="$(gnokey maketx addpkg \
+  -broadcast=true \
   -pkgpath "$pkgpath" \
   -pkgdir "$stage_dir" \
   -gas-fee "${gas_fee}ugnot" \
@@ -255,6 +256,7 @@ fi
 # rerun simulation instead of sending with a wider deposit limit.
 echo "Broadcasting one mainnet addpkg transaction..."
 broadcast="$(gnokey maketx addpkg \
+  -broadcast=true \
   -pkgpath "$pkgpath" \
   -pkgdir "$stage_dir" \
   -gas-fee "${gas_fee}ugnot" \

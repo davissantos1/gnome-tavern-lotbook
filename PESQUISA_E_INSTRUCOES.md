@@ -1,8 +1,9 @@
 # PESQUISA E INSTRUÇÕES — DoraHacks_GnomeTavern
 
-## Current state — 2026-12-11
+## Current state — 2026-12-13
 
-- **Current release path:** Claude round 8 returned **FAIL** and its findings were addressed. Round 9 returned **FAIL** on one stale metric, one stale status sentence and a missing fresh-balance regression. All three have now been corrected; additional optional deploy-safety cases were added. Full verification now passes locally (210 Python tests, 62 Gno cases, lint/security); Claude round 10 passed its reviewed candidate and its six low-severity findings are addressed. Claude round 11 passed the local candidate; its low finding about an obsolete ignored log was fixed. The review leaves release gates open and does not authorize release. The official rules checked 2026-12-11 require Onyx testnet and Gno.land mainnet by 2026-12-17 22:00 BRT, plus a public repo and demo video. The selected-team page flow permits editing an existing build's Details after mainnet deployment. The Onyx deployer needs at least 4,050,000 ugnot; mainnet uses live simulation results, never this testnet threshold.
+- **Current local candidate:** `make test` after the Round-19 review fixes passed 217 Python tests and 66 Gno tests under pinned Gno v1.8.1; `make lint` passed. The prior source-repository security and mutation campaigns passed, but they were not rerun in Claude's two-commit Round-19 snapshot. Round 19 passed the exact source candidate `c233465d7` locally and marked release readiness **FAIL / NOT READY**; its minor follow-ups are addressed in the next candidate, pending Round 20. Rounds 14 and 15 were unsafe/incomplete; a Round-15 copy exposed an ignored deploy credential and included the cross-project status hub. Those copies were removed; the credential is exposed and must not be used. Muse Spark has not been reachable through this Codex browser session; no Muse verdict is claimed. Local checks do not constitute a competition score or release approval.
+- **Release path:** The official rules checked 2026-12-13 require Onyx testnet and Gno.land mainnet by 2026-12-17 22:00 BRT, plus a public repo and demo video. The selected-team page flow permits editing an existing build's Details after mainnet deployment. The Onyx deployer needs at least 4,050,000 ugnot; mainnet uses live simulation results, never this testnet threshold.
 - **Mainnet funding window:** DoraHacks says the final GNOT batch goes out by 2026-12-16 13:00 UTC to builds that pass GPAS and screening by 2026-12-16 01:00 UTC. No later batch is planned. The mainnet balance query returned `height: 0` and `data: ""`; the real v1.8.1 `-simulate only` failed because this deployer account does not exist on mainnet. The Onyx query timed out. See `docs/STATUS.md` for local test counts and query evidence.
 - **Screening and release work:** verify Onyx funds and deploy to testnet, then publish the allowed repository/demo and submit the Onyx build early enough for screening by **2026-12-15 22:00 BRT / 2026-12-16 01:00 UTC**. If selected/funded by the final batch at **2026-12-16 10:00 BRT / 13:00 UTC**, use the guarded read-only mainnet simulation, check the real output and cost, deploy permanently, verify it, then edit the existing build Details with both mainnet values before **2026-12-17 22:00 BRT / 2026-12-18 01:00 UTC**. If not funded, independently obtain GNOT. Mainnet deployment is currently blocked because the deployer has no mainnet account.
 
@@ -85,9 +86,9 @@
 
 ---
 
-## Authorized release sequence
+## Owner-gated release sequence
 
-The user authorized these actions for the current goal after the final Claude PASS and a fresh official rules and eligibility check. Keep the candidate local until both conditions are met.
+Keep the candidate local until a final Claude PASS and a fresh official rules and eligibility check.
 
 1. Recheck the DoraHacks rules, deadline, eligibility and licensing; record the source and date. Keep the candidate local until a fresh Claude PASS on the final code and documentation.
 2. Confirm an RPC balance of at least 4,050,000 ugnot. Use `scripts/deploy_onyx.sh`, which checks the threshold and requires `DEPLOY LOTBOOK ONYX` before broadcast; then verify the Onyx render and record the path and transaction.

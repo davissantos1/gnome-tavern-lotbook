@@ -97,6 +97,7 @@ EOF
 
 echo "Transmitindo uma transação addpkg para $pkgpath..."
 gnokey maketx addpkg \
+  -broadcast=true \
   -pkgpath "$pkgpath" \
   -pkgdir "$stage_dir" \
   -gas-fee "${GAS_FEE_UGNOT}ugnot" \

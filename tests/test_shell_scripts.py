@@ -213,6 +213,7 @@ class ShellScriptTests(unittest.TestCase):
         self.assertEqual(len(maketx), 1, lines)
         cmd = maketx[0]
         for expected in (
+            "-broadcast=true",
             f"-pkgpath gno.land/r/{VALID_ADDR}/lotbook",
             "-gas-fee 50000ugnot",
             "-gas-wanted 40000000",
@@ -373,6 +374,7 @@ class ShellScriptTests(unittest.TestCase):
         lines = self.log_lines()
         maketx = [line for line in lines if line.startswith("gnokey maketx addpkg")]
         self.assertEqual(len(maketx), 1, lines)
+        self.assertIn("-broadcast=true", maketx[0])
         self.assertIn("-simulate only", maketx[0])
         self.assertIn("-chainid gnoland-1", maketx[0])
         self.assertIn("-remote https://rpc.gno.land:443", maketx[0])
@@ -565,6 +567,7 @@ class ShellScriptTests(unittest.TestCase):
         broadcasts = [line for line in lines if line.startswith("gnokey maketx addpkg") and "-simulate only" not in line]
         self.assertEqual(len(broadcasts), 1, lines)
         self.assertIn("-chainid gnoland-1", broadcasts[0])
+        self.assertIn("-broadcast=true", broadcasts[0])
         self.assertIn("-max-deposit 2700000ugnot", broadcasts[0])
         self.assertIn("-gas-fee 44000ugnot", broadcasts[0])
         self.assertIn("TX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", r.stdout)
