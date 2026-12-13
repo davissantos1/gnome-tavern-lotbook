@@ -1,5 +1,8 @@
 # Muse Spark static review and follow-up — 2026-12-13
 
+construtor: Codex (candidate implementation and follow-up tests)
+revisor: Muse Spark 1.3
+
 ## Snapshot and scope
 
 Round 22 reviewed the Gno Lotbook contract and all four Gno test files at source snapshot `0f1c0562e930a279799a28cfc6be4b135dd89d91`, mapped from baseline `c233465d73263fa79cb118c3757e67e399e2edcc`. It also inspected the realm manifest, Makefile audit/security targets, `SECURITY.md`, and the Onyx/mainnet deploy scripts. Muse Spark 1.3 used read-only workspace tools; shell, web and writes were disabled. No commands were run by Muse.

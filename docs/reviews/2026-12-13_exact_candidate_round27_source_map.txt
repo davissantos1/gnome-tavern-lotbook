@@ -1,0 +1,36 @@
+# Exact candidate map — Gnome Tavern — 2026-12-13
+
+Scope: companion review harness record; excluded from the competition package and the candidate snapshot.
+Only the nested Gnome Tavern repository was copied. Ignored `.tmp` contents, local toolchains, caches, credentials, and every other project were excluded. No remote was configured on the snapshot.
+
+- Source repository HEAD: `764cafb91181a373906f1b88084c5c17ffa7e80b`
+- SHA-256 of `git diff --binary HEAD`: `47dcee8b69d995be0b44ee7d0278b40ac89017a70e05ebd60cce1179917f92d8` (94675 bytes)
+- Candidate files copied: 114 non-ignored project files (96 tracked, 18 non-ignored untracked).
+- Isolated snapshot commit: `a036cc70fedd7fea389b76c7ae7d240bcac50518`
+- Isolated snapshot tree: `f9b8d1275cf702175aec12040ca462cd0beb89fe`
+- Snapshot path: `.tmp/review-exact-round27` (ignored). Reviewers should use this immutable snapshot, not reconstruct it from the live worktree.
+- Toolchain: pinned local Gno v1.8.1, supplied at runtime through `GNO_INSTALL_ROOT`; toolchain files are excluded from the snapshot.
+- Snapshot verification on 2026-12-13: `GNO_INSTALL_ROOT=<pinned-v1.8.1-root> TMPDIR=<writable-directory-outside-Git> make test` exited 0 (Python 217/217; Gno 70/70); `GNO_INSTALL_ROOT=<pinned-v1.8.1-root> make lint` and `git diff --check HEAD` exited 0.
+- The 34 executable inputs match SHA-256 aggregate `5cb093951cbf34f05410f10ecfdbb4760e21df27622db67212f03518649ba626`. Mutation testing was not rerun on this snapshot; the 247/256 (96.5%) result is from the earlier isolated run on those identical inputs.
+- Source-checkout security recheck: `make security` exited 0; Gitleaks scanned 40 commits, dependency audit passed, and Semgrep returned no findings.
+- Source checkout N3 gate: one failure, archived critical/high REV-08; no release or deployment claim is made.
+
+## Non-ignored untracked project files included
+- `docs/adaption_product_probe_2026-12-13.md` — SHA-256 `d90bb68193f78d212527ce317a235efec859c00406420375c0d709e15e2e732e`
+- `docs/mutacao/2026-12-13-lotbook-round12.md` — SHA-256 `53ead2e480c9e7712b910372c0f857b7f6a149d768e31339bf7c42ce18853d26`
+- `docs/mutacao/2026-12-13-lotbook-round13.md` — SHA-256 `7b8bb22673f7214470633934d7818b0e57c03d10c066839ade99309e0631f924`
+- `docs/mutacao/2026-12-13-lotbook-round14.md` — SHA-256 `ed5fa2fe62af6fc0415a3649db012103828868d4a1cad0a83dc0f1c98725b4c8`
+- `docs/mutacao/2026-12-13-lotbook-round15.md` — SHA-256 `bb20edbf6fdd45539812f4fd015ba0330f0f49a59901e59a6df9a18efeb4d11a`
+- `docs/reviews/2026-12-13_claude_round12.md` — SHA-256 `dd027c6859548e005a7d98abd1c349ae4a3b05a4ba2920d0346ae1caea92c84d`
+- `docs/reviews/2026-12-13_claude_round13.md` — SHA-256 `b3fb50b4775e8ce70465a3a3b6aacd53d3cb0761e1575ff9ea210a7d38116e13`
+- `docs/reviews/2026-12-13_code_test_fingerprint.txt` — SHA-256 `28e03a9b67804d8a731aa2129bd353b6fd517878055fcd1898ce77d07a8d9a06`
+- `docs/reviews/2026-12-13_muse_round24_exact_candidate.md` — SHA-256 `06e3f46b64bcc8071c4a29e5fe2f31278384705ec3162e75d2e03874c0de9b22`
+- `docs/reviews/2026-12-13_muse_round24_source_map.md` — SHA-256 `e6166cb183c5e06660e4fa01bc40146068146312a4acf574658bc3d83a986493`
+- `docs/reviews/2026-12-13_muse_round25_review.md` — SHA-256 `7ddfe33b5d7991f5cfab1ade69e54fd10d59161dc8e2c28b91e944b89e5a218c`
+- `docs/reviews/2026-12-13_muse_round25_source_map.md` — SHA-256 `3bb21f341759c6201d4aefffe3cb2712c790a4e31327e3ad57ae109d27eae3df`
+- `docs/reviews/2026-12-13_post-rules_claude_round14.md` — SHA-256 `35da2d2156966bf8d82dea868d0182196254964583b0bf79ae845a5c9fb23e70`
+- `docs/reviews/2026-12-13_post-rules_claude_round15.md` — SHA-256 `b4cb743d1f2421429472fd92c33055105ed41b605284b8b7f6dc7981ec61a9ad`
+- `docs/reviews/2026-12-13_post-rules_claude_round16.md` — SHA-256 `3ad3b532a18dd13e659ee3a9f47d9f19370481ab14d37518a923d0a706222520`
+- `docs/reviews/2026-12-13_post-rules_claude_round17.md` — SHA-256 `6f5701cd05fb5723603090faff88706be57aa7c57b03df955e019d18e2f195f4`
+- `docs/reviews/2026-12-13_post-rules_claude_round18.md` — SHA-256 `ab5aa85ef527a30f55ff5061eb71796a0a0b385bafb0efc253c8bcf00f6f9c64`
+- `docs/reviews/2026-12-13_post-rules_claude_round19.md` — SHA-256 `046375b987f864e2ed0d24fbee8fd6548cb782dea05c3850f770706473f6e99b`

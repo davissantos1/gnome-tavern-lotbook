@@ -1,5 +1,8 @@
 # Muse Spark Round 20 — core contract review
 
+construtor: Codex (candidate implementation and review-copy assembly)
+revisor: Muse Spark 1.3
+
 Date: 2026-12-13
 
 ## Candidate and isolation
