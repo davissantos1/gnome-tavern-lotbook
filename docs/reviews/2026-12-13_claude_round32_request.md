@@ -8,7 +8,7 @@ Perform a read-only adversarial review of the exact isolated snapshot below. Do 
 - Executable candidate baseline commit: `6603b401ddd73a5417679a9b622b9d092457f54f`; no executable inputs changed from that baseline. The snapshot is a file-level copy and includes the current status evidence update, without Git history.
 - Exact review snapshot: `/var/tmp/gnome-round32-6603b401ddd7`.
 - Snapshot has 119 candidate files plus `SHA256SUMS`; it has no `.git` directory. Do not claim a Git-history audit or source-control diff review.
-- Every candidate file matches the hash in `docs/reviews/2026-12-13_claude_round32_source_map.txt`; the sorted SHA256SUMS manifest digest is `d3c62009b1b3e2cb87bd51d7935752c3051596b3b87d6473b98954439728c078`.
+- Every candidate file matches the hash in `docs/reviews/2026-12-13_claude_round32_source_map.txt`; the sorted SHA256SUMS manifest digest is `ae6676bd109901bcb018e5540ffb7914d6596fc511ae6df77af2c817df367d2b`.
 - The snapshot excludes `.git`, ignored toolchains/caches, credentials, `.env*`, key/certificate files, this review request, source-map metadata, and the owner's private action file.
 - Unlike the prior snapshot, this one includes the smoke patch source map, Muse Round 29 review, mutation report, and executable input fingerprint cited by the evidence packet.
 
@@ -22,4 +22,4 @@ Perform a read-only adversarial review of the exact isolated snapshot below. Do 
 
 ## Existing evidence to verify, not assume
 
-The prior source record reports Python 219/219, Gno 70/70, local smoke 11 assertions, lint/security pass, and 247/256 valid mutation kills (96.5%, 9 survivors triaged). Verify which claims apply to this exact snapshot and which can be independently reproduced. Muse Round 29 is a narrow static review, not a Claude review. Current release status is NOT READY: REV-08 remains open; there is no Onyx/mainnet deployment, public repository, public demo, or owner-reviewed eligibility/credential state. No official numeric score is recorded. Preserve these distinctions in your verdict.
+Fresh Codex verification on the executable candidate — 2026-12-13: `OMP_NUM_THREADS=4 GOMAXPROCS=4 make test` exited 0 (Python 219/219 and Gno suite `ok`); the same environment prefix with `make lint` exited 0. The source record also reports local smoke 11 assertions, security pass, and 247/256 valid mutation kills (96.5%, 9 survivors triaged); verify which claims apply to this exact snapshot and which can be independently reproduced. Muse Round 29 is a narrow static review, not a Claude review. Current release status is NOT READY: REV-08 remains open; there is no Onyx/mainnet deployment, public repository, public demo, or owner-reviewed eligibility/credential state. No official numeric score is recorded. Preserve these distinctions in your verdict.

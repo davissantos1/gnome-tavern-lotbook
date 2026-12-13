@@ -1,8 +1,8 @@
 # Source map — Claude Round 32 — Gnome Tavern
 
 Snapshot: /var/tmp/gnome-round32-6603b401ddd7
-Files: 119; total bytes: 551575
-Sorted SHA256SUMS manifest digest: `d3c62009b1b3e2cb87bd51d7935752c3051596b3b87d6473b98954439728c078`
+Files: 119; total bytes: 552061
+Sorted SHA256SUMS manifest digest: `ae6676bd109901bcb018e5540ffb7914d6596fc511ae6df77af2c817df367d2b`
 
 Each entry is the SHA-256 of the corresponding file in the isolated snapshot.
 
@@ -26,7 +26,7 @@ Each entry is the SHA-256 of the corresponding file in the isolated snapshot.
 `ef6c34cc3ec9db7657e485bfe0afb5fe37d7a689c539e234f9cd8df519b46a8e`  `SECURITY.md`
 `227b29f6ea0fa6a3872efd8024ee0f09a0874228f8f87291fa93b848e0072e4d`  `STATUS_COMP.md`
 `e22ff64448b5dfd6ba2c439da5948c7a7fb1c278abaf94bbe605e91db7a84693`  `SUBMISSAO_CANDIDATA.md`
-`3b6b208f60cc153b3283c23331e1aa82bed4b93fdb34b4febb10f4fd40abd65a`  `docs/STATUS.md`
+`b01b17fafb57693cf9e8f3f12514e4c2ec6fac36a460dba679356f743a3a58c6`  `docs/STATUS.md`
 `d90bb68193f78d212527ce317a235efec859c00406420375c0d709e15e2e732e`  `docs/adaption_product_probe_2026-12-13.md`
 `698d47ec23dfe311f00952d74d908b5a576c3d44673c6473c5bcf60201933547`  `docs/adr/0001-record-architecture-decisions.md`
 `738705e44f4082a71f7b5e742bcbf8b9e895b76a8b3b1ee0351e4a2e78f2b12e`  `docs/adr/0002-pull-refunds.md`
