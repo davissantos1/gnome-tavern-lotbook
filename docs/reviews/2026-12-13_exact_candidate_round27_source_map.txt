@@ -27,7 +27,7 @@ Only the nested Gnome Tavern repository was copied. Ignored `.tmp` contents, loc
 - `docs/reviews/2026-12-13_muse_round24_exact_candidate.md` — SHA-256 `06e3f46b64bcc8071c4a29e5fe2f31278384705ec3162e75d2e03874c0de9b22`
 - `docs/reviews/2026-12-13_muse_round24_source_map.md` — SHA-256 `e6166cb183c5e06660e4fa01bc40146068146312a4acf574658bc3d83a986493`
 - `docs/reviews/2026-12-13_muse_round25_review.md` — SHA-256 `7ddfe33b5d7991f5cfab1ade69e54fd10d59161dc8e2c28b91e944b89e5a218c`
-- `docs/reviews/2026-12-13_muse_round25_source_map.md` — SHA-256 `3bb21f341759c6201d4aefffe3cb2712c790a4e31327e3ad57ae109d27eae3df`
+- `docs/reviews/2026-12-13_muse_round25_source_map.md` — SHA-256 `77b1bdee3dd1956543cb0bf795c2e5fb2e89267fa50d94bf8383fb4771a9e27a`
 - `docs/reviews/2026-12-13_post-rules_claude_round14.md` — SHA-256 `35da2d2156966bf8d82dea868d0182196254964583b0bf79ae845a5c9fb23e70`
 - `docs/reviews/2026-12-13_post-rules_claude_round15.md` — SHA-256 `b4cb743d1f2421429472fd92c33055105ed41b605284b8b7f6dc7981ec61a9ad`
 - `docs/reviews/2026-12-13_post-rules_claude_round16.md` — SHA-256 `3ad3b532a18dd13e659ee3a9f47d9f19370481ab14d37518a923d0a706222520`
