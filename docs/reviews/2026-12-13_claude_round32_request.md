@@ -5,7 +5,7 @@ Perform a read-only adversarial review of the exact isolated snapshot below. Do 
 ## Candidate identity
 
 - Candidate builder: Forja (per `QUALIDADE.md`); review packet assembled by Codex. Requested reviewer: Claude; review is pending.
-- Source repository HEAD: `6603b401ddd73a5417679a9b622b9d092457f54f`.
+- Executable candidate baseline commit: `6603b401ddd73a5417679a9b622b9d092457f54f`; no executable inputs changed from that baseline. The snapshot is a file-level copy and includes the current status evidence update, without Git history.
 - Exact review snapshot: `/var/tmp/gnome-round32-6603b401ddd7`.
 - Snapshot has 119 candidate files plus `SHA256SUMS`; it has no `.git` directory. Do not claim a Git-history audit or source-control diff review.
 - Every candidate file matches the hash in `docs/reviews/2026-12-13_claude_round32_source_map.txt`; the sorted SHA256SUMS manifest digest is `d3c62009b1b3e2cb87bd51d7935752c3051596b3b87d6473b98954439728c078`.
