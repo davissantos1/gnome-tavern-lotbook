@@ -9,7 +9,7 @@ revisor: Muse Spark 1.3 (source mapping inspected in Round 25)
   - `docs/mutacao/2026-12-13-lotbook-round12.md` SHA-256 `53ead2e480c9e7712b910372c0f857b7f6a149d768e31339bf7c42ce18853d26`
   - `docs/mutacao/2026-12-13-lotbook-round13.md` SHA-256 `7b8bb22673f7214470633934d7818b0e57c03d10c066839ade99309e0631f924`
   - `docs/mutacao/2026-12-13-lotbook-round14.md` SHA-256 `ed5fa2fe62af6fc0415a3649db012103828868d4a1cad0a83dc0f1c98725b4c8`
-  - `docs/mutacao/2026-12-13-lotbook-round15.md` SHA-256 `1eb48500df1c25f66c7d60945500ef3fd885c0eb09c641a7db21dc97eb207b24`
+  - `docs/mutacao/2026-12-13-lotbook-round15.md` SHA-256 `bb20edbf6fdd45539812f4fd015ba0330f0f49a59901e59a6df9a18efeb4d11a`
   - `docs/reviews/2026-12-13_claude_round12.md` SHA-256 `dd027c6859548e005a7d98abd1c349ae4a3b05a4ba2920d0346ae1caea92c84d`
   - `docs/reviews/2026-12-13_claude_round13.md` SHA-256 `b3fb50b4775e8ce70465a3a3b6aacd53d3cb0761e1575ff9ea210a7d38116e13`
   - `docs/reviews/2026-12-13_muse_round24_exact_candidate.md` SHA-256 `32995dcbb66fe4b31390ad044ade7533ccd1d93430ac92d6b5e7426d16e26882`
@@ -22,3 +22,6 @@ revisor: Muse Spark 1.3 (source mapping inspected in Round 25)
   - `docs/reviews/2026-12-13_post-rules_claude_round19.md` SHA-256 `046375b987f864e2ed0d24fbee8fd6548cb782dea05c3850f770706473f6e99b`
 - Ignored `.tmp` content (toolchains, old snapshots and local credentials) is excluded.
 - Only the Gnome Tavern repository was included; this snapshot was built from its own Git repository.
+
+
+Correction note (2026-12-13): Round 27 found that the Round-25 source map retained a prior hash for the Round-15 mutation report after that report was revised. The value above now matches the current report; the immutable Round-27 map records the same hash. This corrects review metadata only and does not alter the reviewed code or test inputs.
