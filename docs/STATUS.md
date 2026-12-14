@@ -1,6 +1,27 @@
 # Lotbook status
 
-Last reviewed: 2026-12-13
+Last reviewed: 2026-12-14
+
+## Live Onyx query verification + exact funding deficit — 2026-12-14 00:40 BRT
+
+The two new RPC queries were verified against the live public Onyx testnet RPC
+without unlocking a key, building a transaction or broadcasting:
+
+- `auth/gasprice` → `data: { "gas": "1000", "price": "1ugnot" }` (supported).
+- `params/vm:p:default_deposit` → `data: "100000000ugnot"` (supported).
+- `bank/balances/g17vlcuvltekrkgt6wwk0wn6etf58hlpmqp9whfg` → `data: "100000000ugnot"`.
+- `vm/qpkgmeta_json` for the Lotbook path → `status: "absent"`; the live payload
+  passed `scripts/parse_package_status.py` (exit 0).
+
+Arithmetic with the live rate and `GAS_WANTED=40000000`: fee = **44,000 ugnot**,
+so the current fail-closed preflight requires **100,044,000 ugnot** while the
+address holds **100,000,000**: a concrete **44,000 ugnot deficit** blocks the
+Onyx deploy. The gate is conservative (balance ≥ fee + full `default_deposit`
+cap, although the chain charges only the actual storage deposit). The two ways
+forward — add 44,000 ugnot via the faucet, or re-derive the requirement from a
+`-simulate only` `TOTAL TX COST` — are owner/design decisions; the second is a
+money-adjacent code change that must not land without tests and a Claude review.
+Evidence, commands and limits: `docs/evidence_onyx_live_queries_2026-12-14.md`.
 
 ## Muse Round 33 finding 4 closed — live Onyx gas/deposit limits — 2026-12-13 23:59 BRT
 
@@ -27,13 +48,13 @@ findings); `git diff --check` clean; `python3 scripts/gate_check.py --full` repo
 1 failure and 0 warnings, the remaining failure being REV-08, which needs
 deployment evidence.
 
-Limits: Onyx support for `auth/gasprice` and `params/vm:p:default_deposit` is
-**unverified live** — the script fails closed if either query is refused, so a
-missing endpoint blocks deployment instead of broadcasting a guess. This change
-alters executable inputs, so the previous 34-file fingerprint and the 247/256
-mutation result no longer describe this candidate; a mutation rerun is pending.
-No network query, deployment, broadcast, publication or submission occurred in
-this step, and no Claude verdict exists for this candidate.
+Limits: Onyx support for `auth/gasprice` and `params/vm:p:default_deposit` was
+**verified live on 2026-12-14** (see the section above); the script still fails
+closed if either query is refused or malformed. This change alters executable
+inputs, so the previous 34-file fingerprint and the 247/256 mutation result no
+longer describe this candidate; a mutation rerun is pending. No transaction,
+broadcast, publication or submission occurred in this step, and no Claude verdict
+exists for this candidate.
 
 ## SEC-06 Fix Verification — 2026-12-13 (this session)
 
