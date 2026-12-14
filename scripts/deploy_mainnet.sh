@@ -229,7 +229,7 @@ if (( has_storage_fee == 0 )); then
   # live default-deposit cap as the broadcast ceiling instead of inferring a
   # smaller deposit from the staged package bytes.
   deposit_cap="$max_deposit"
-  required_balance=$(( deposit_cap + fee_buffer ))
+  required_balance=$(( deposit_cap + gas_fee + fee_buffer ))
   printf '%s\n' "$simulation"
   echo "Simulation result is valid; simulation is read-only and using live default-deposit cap of ${deposit_cap}ugnot as the max-deposit ceiling."
   if [[ "$balance" =~ ^[0-9]+$ ]]; then
