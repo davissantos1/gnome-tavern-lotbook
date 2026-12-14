@@ -325,3 +325,15 @@ Resultado do gate em 2026-12-07: `1 falha(s), 0 aviso(s)` — a falha é `revis�
 - Suíte completa: `python3 -m pytest tests -q -p no:cacheprovider` em 2026-12-09 → **160 passed, 2 subtests passed** (antes: 148).
 - Gate: `python3 scripts/gate_check.py --full --report` em 2026-12-09 → `1 falha(s), 0 aviso(s)`; a falha segue sendo `REV-08` (revisão cruzada 2026-11-24 com achado aberto), portão do Davi.
 - Historical Onyx check — 2026-12-09: `gnokey query bank/balances/... -remote https://rpc.onyx.testnets.gno.land:443` returned `height: 0`, `data: ""`. A later query on 2026-12-11 timed out, so current testnet balance remains unverified.
+
+## Round 39 review packet addendum — 2026-12-14 15:20 BRT
+
+Commit `6f19b1d` changed two executable files (`scripts/smoke_local.py`,
+`tests/test_smoke_local.py`), so the pending Round 36 Claude request no longer described
+the executable tree byte for byte. Added
+`docs/reviews/2026-12-14_round39_request_addendum.md` recording the delta, per-file
+hashes, and the fresh 36-input fingerprint
+`90a927ac559883504aed190d3085544b10bfae1cc242c25ddc4ba8d9500a6279`
+(`docs/reviews/2026-12-14_round39_fingerprint.txt`). Realm, Gno tests, deploy shell
+scripts and Makefile are unchanged since Round 36. `make test` (272 Python + Gno) and
+`make lint` pass on this tree. Claude quota still exhausted; no verdict exists.
