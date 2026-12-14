@@ -92,6 +92,60 @@ query_package_status() {
   python3 scripts/parse_package_status.py "$RPC" "$pkgpath"
 }
 
+# Count bytes of staged regular files (including gnomod.toml) for storage-deposit estimate.
+count_staged_bytes() {
+  local total=0
+  local f
+  for f in "$stage_dir"/*; do
+    if [[ -f "$f" ]]; then
+      total=$(( total + $(wc -c < "$f") ))
+    fi
+  done
+  (( total > 0 )) || return 1
+  printf '%s' "$total"
+}
+
+# Parse a strict successful ABCI response for the live storage price per byte.
+query_storage_price() {
+  local output
+  local -a lines
+  if ! output="$(gnokey query params/vm:p:storage_price -remote "$RPC" 2>&1)"; then
+    echo "failed to query storage_price; deploy cancelled" >&2
+    exit 1
+  fi
+  if ! query_response_is_valid "$output"; then
+    echo "storage_price response is malformed; deploy cancelled" >&2
+    exit 1
+  fi
+  mapfile -t lines <<< "$output"
+  if (( ${#lines[@]} == 2 )) \
+    && [[ "${lines[0]}" =~ ^height:[[:space:]]*[0-9]+[[:space:]]*$ ]] \
+    && [[ "${lines[1]}" =~ ^data:[[:space:]]*\"([0-9]{1,16})ugnot\"[[:space:]]*$ ]]; then
+    local amount="${BASH_REMATCH[1]}"
+    if (( 10#$amount > 0 && 10#$amount <= MAX_DEPOSIT )); then
+      printf '%s' "$((10#$amount))"
+      return 0
+    fi
+    echo "storage_price is outside the allowed bounds; deploy cancelled" >&2
+    return 1
+  fi
+  echo "could not parse storage_price from RPC response: ${output}" >&2
+  exit 1
+}
+
+estimate_storage_deposit() {
+  local staged_bytes="$1"
+  local storage_price="$2"
+  local max_safe=9000000000000000
+  local normalized_bytes normalized_price
+  [[ "$staged_bytes" =~ ^[0-9]{1,9}$ && "$storage_price" =~ ^[0-9]{1,16}$ ]] || return 1
+  normalized_bytes="$(normalize_uint "$staged_bytes")" || return 1
+  normalized_price="$(normalize_uint "$storage_price")" || return 1
+  (( normalized_bytes > 0 && normalized_price > 0 )) || return 1
+  (( normalized_bytes <= max_safe / normalized_price / 2 )) || return 1
+  printf '%s' "$((normalized_bytes * normalized_price * 2))"
+}
+
 normalize_uint() {
   local value="$1"
   [[ "$value" =~ ^[0-9]{1,16}$ ]] || return 1
@@ -186,8 +240,8 @@ if (( gas_fee <= 0 || gas_fee > MAX_GAS_FEE )); then
 fi
 deposit_result="$(query_required params/vm:p:default_deposit "consulta de storage-deposit")" || exit 1
 max_deposit="$(parse_deposit_result "$deposit_result" "consulta de storage-deposit")" || exit 1
-REQUIRED_UGNOT=$((gas_fee + max_deposit))
-echo "Gas Onyx: ${GAS_WANTED} gas a ${LIVE_GAS_PRICE}ugnot/${LIVE_GAS_UNITS} gas = ${gas_fee}ugnot; depósito máximo ${max_deposit}ugnot."
+REQUIRED_UGNOT="$gas_fee"
+echo "Gas Onyx: ${GAS_WANTED} gas a ${LIVE_GAS_PRICE}ugnot/${LIVE_GAS_UNITS} gas = ${gas_fee}ugnot; depósito limitado pelo default_deposit ${max_deposit}ugnot."
 
 echo "Consultando o saldo público de $address na Onyx..."
 balance_result="$(query_required "bank/balances/$address" "consulta de saldo")" || exit 1
@@ -215,12 +269,6 @@ if [[ "$status_present" != "absent" ]]; then
   echo "package path status is '$status_present'; refusing addpkg" >&2
   exit 1
 fi
-read -r -p "Para transmitir addpkg para $pkgpath em $CHAIN_ID, digite DEPLOY LOTBOOK ONYX: " confirmation
-if [[ "$confirmation" != "DEPLOY LOTBOOK ONYX" ]]; then
-  echo "confirmação não recebida; deploy cancelado" >&2
-  exit 1
-fi
-
 mkdir -p .tmp
 stage_dir="$(mktemp -d .tmp/onyx-lotbook.XXXXXX)"
 cleanup() { rm -rf "$stage_dir"; }
@@ -232,7 +280,78 @@ module = "$pkgpath"
 gno = "0.9"
 EOF
 
-# Recheck the live gas price right before broadcast: a price that moved since
+# Count staged regular file bytes (including gnomod.toml) for the storage-deposit estimate.
+staged_bytes="$(count_staged_bytes)" || exit 1
+echo "Bytes staged: ${staged_bytes}"
+
+# Query the live storage price per byte from the Onyx RPC.
+live_storage_price="$(query_storage_price)" || exit 1
+echo "Live storage price: ${live_storage_price} ugnot/byte"
+
+# Estimate deposit as staged_bytes * live_storage_price * 2 (2x safety margin).
+estimated_deposit="$(estimate_storage_deposit "$staged_bytes" "$live_storage_price")" || {
+  echo "storage-deposit estimate exceeds safe bounds; deploy cancelled" >&2
+  exit 1
+}
+echo "Estimated storage deposit (2x margin): ${estimated_deposit} ugnot"
+
+# Reject if the estimate exceeds the live default_deposit cap (from the initial
+# preflight query). The ceiling must not be reduced during the deploy flow.
+if (( estimated_deposit > max_deposit )); then
+  echo "estimated deposit ${estimated_deposit} ugnot exceeds the live default_deposit cap of ${max_deposit} ugnot; deploy cancelled" >&2
+  exit 1
+fi
+echo "Estimate within default_deposit cap (${max_deposit} ugnot)."
+
+estimate_required=$((gas_fee + estimated_deposit))
+if (( ugnot_extracted < estimate_required )); then
+  echo "saldo abaixo do mínimo conservador de ${estimate_required} ugnot; deploy cancelado" >&2
+  exit 1
+fi
+# Use the estimate as -max-deposit instead of the raw ceiling.
+max_deposit_for_broadcast="${estimated_deposit}"
+# Prove the exact estimated-deposit transaction before requesting owner confirmation.
+echo "Simulando addpkg com o depósito estimado antes do broadcast..."
+simulation="$(gnokey maketx addpkg \
+  -broadcast=true -pkgpath "$pkgpath" -pkgdir "$stage_dir" \
+  -gas-fee "${gas_fee}ugnot" -gas-wanted "$GAS_WANTED" \
+  -max-deposit "${estimated_deposit}ugnot" -chainid "$CHAIN_ID" -remote "$RPC" \
+  -home "$KEY_HOME" -insecure-password-stdin -simulate only \
+  "$KEY_NAME" < "$PASS_FILE" 2>&1)" || {
+    printf '%s\n' "$simulation" >&2
+    echo "estimated-deposit simulation failed; refusing broadcast" >&2
+    exit 1
+  }
+simulation_gas_wanted="$(printf '%s\n' "$simulation" | sed -nE 's/^GAS WANTED:[[:space:]]*([0-9]+)[[:space:]]*$/\1/p' | head -n 1)"
+simulation_gas_used="$(printf '%s\n' "$simulation" | sed -nE 's/^GAS USED:[[:space:]]*([0-9]+)[[:space:]]*$/\1/p' | head -n 1)"
+simulation_gas_wanted="$(normalize_uint "$simulation_gas_wanted")" || simulation_gas_wanted=""
+simulation_gas_used="$(normalize_uint "$simulation_gas_used")" || simulation_gas_used=""
+if ! printf '%s\n' "$simulation" | grep -Fxq 'OK!' \
+  || printf '%s\n' "$simulation" | grep -Eq '^(Log:|[Ee]rror:|ERROR:)' \
+  || ! printf '%s\n' "$simulation" | grep -Eq '^HEIGHT:[[:space:]]+0[[:space:]]*$' \
+  || ! printf '%s\n' "$simulation" | grep -Eq '^TX HASH:[[:space:]]*$' \
+  || [[ ! "$simulation_gas_wanted" =~ ^[0-9]+$ || ! "$simulation_gas_used" =~ ^[0-9]+$ ]] \
+  || (( simulation_gas_wanted != GAS_WANTED || simulation_gas_used <= 0 || simulation_gas_used > simulation_gas_wanted )); then
+  printf '%s\n' "$simulation" >&2
+  echo "estimated-deposit simulation did not prove success; refusing broadcast" >&2
+  exit 1
+fi
+
+printf '%s\n' "$simulation"
+
+read -r -p "Para transmitir addpkg para $pkgpath em $CHAIN_ID (depósito estimado ${estimated_deposit}ugnot), digite DEPLOY LOTBOOK ONYX: " confirmation
+if [[ "$confirmation" != "DEPLOY LOTBOOK ONYX" ]]; then
+  echo "confirmação não recebida; deploy cancelado" >&2
+  exit 1
+fi
+
+# After confirmation, re-read storage_price; abort if the per-byte price moved.
+fresh_storage_price="$(query_storage_price)" || exit 1
+if (( live_storage_price != fresh_storage_price )); then
+  echo "storage_price Onyx mudou desde a estimativa (${live_storage_price} -> ${fresh_storage_price} ugnot/byte); deploy cancelled" >&2
+  exit 1
+fi
+echo "storage_price Onyx confirmado: ${fresh_storage_price} ugnot/byte (sem alterações desde a estimativa)."
 # the first query makes the computed fee stale, so the deploy is cancelled
 # instead of broadcasting an underpaid transaction.
 read_gas_price "consulta de gas-price antes do broadcast" || { echo "deploy cancelado" >&2; exit 1; }
@@ -252,10 +371,11 @@ if (( fresh_deposit != max_deposit )); then
   echo "storage-deposit Onyx mudou desde a confirmação (${max_deposit} -> ${fresh_deposit} ugnot); deploy cancelado" >&2
   exit 1
 fi
-fresh_required=$((fresh_gas_fee + fresh_deposit))
+fresh_required=$((fresh_gas_fee + estimated_deposit))
 
-# Recompute the required balance from the fresh fee and deposit, then compare
-# it against a fresh live balance instead of the pre-confirmation snapshot.
+# Recompute the required balance from the fresh fee and the estimated deposit,
+# then compare it against a fresh live balance instead of the pre-confirmation
+# snapshot. The estimate is used as the deposit ceiling.
 fresh_balance_result="$(query_required "bank/balances/$address" "consulta de saldo antes do broadcast")" || exit 1
 fresh_balance="$(parse_balance_result "$fresh_balance_result" "consulta de saldo antes do broadcast")" || exit 1
 if (( fresh_balance < fresh_required )); then
@@ -275,17 +395,28 @@ if [[ "$fresh_status" != "absent" ]]; then
 fi
 
 echo "Transmitindo uma transação addpkg para $pkgpath..."
-gnokey maketx addpkg \
+if ! broadcast="$(gnokey maketx addpkg \
   -broadcast=true \
   -pkgpath "$pkgpath" \
   -pkgdir "$stage_dir" \
   -gas-fee "${gas_fee}ugnot" \
   -gas-wanted "$GAS_WANTED" \
-  -max-deposit "${max_deposit}ugnot" \
+  -max-deposit "${max_deposit_for_broadcast}ugnot" \
   -chainid "$CHAIN_ID" \
   -remote "$RPC" \
   -home "$KEY_HOME" \
   -insecure-password-stdin \
-  "$KEY_NAME" < "$PASS_FILE"
+  "$KEY_NAME" < "$PASS_FILE" 2>&1)"; then
+  printf '%s\n' "$broadcast" >&2
+  echo "transação Onyx falhou; confira o estado da rede antes de tentar novamente" >&2
+  exit 1
+fi
+tx_hash="$(printf '%s\n' "$broadcast" | sed -nE 's/.*TX HASH:[[:space:]]*([^[:space:]]+).*/\1/p' | head -n 1)"
+if [[ "$broadcast" != *"OK!"* || ! "$tx_hash" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+  printf '%s\n' "$broadcast" >&2
+  echo "resposta de broadcast Onyx sem recibo válido; confira a rede antes de tentar novamente" >&2
+  exit 1
+fi
+printf '%s\n' "$broadcast"
 
-echo "addpkg enviado. Após alguns segundos, verifique o Render em: https://onyx.testnets.gno.land/r/${address}/lotbook"
+echo "addpkg aceito pelo RPC (hash: $tx_hash). Após alguns segundos, verifique o Render em: https://onyx.testnets.gno.land/r/${address}/lotbook"

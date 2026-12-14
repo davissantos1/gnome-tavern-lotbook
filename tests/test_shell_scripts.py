@@ -19,6 +19,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ["env.sh", "request_faucet.sh", "deploy_onyx.sh", "deploy_mainnet.sh", "gen_testnet_key.sh", "setup_gno_ci.sh", "setup_gitleaks_ci.sh", "parse_package_status.py"]
 VALID_ADDR = "g1" + "a" * 38
+VALID_STORAGE_QUERY = 'height: 0\ndata: "100ugnot"'
 
 STUB_TEMPLATE = """#!/bin/bash
 printf '%s' "$(basename "$0")" >> "$STUB_LOG"
@@ -161,12 +162,14 @@ class ShellScriptTests(unittest.TestCase):
         balance_rc=0,
         gas_price_output='height: 0\ndata: {"gas":"1000","price":"1ugnot"}',
         deposit_output='height: 0\ndata: "4000000ugnot"',
+        storage_price_output=VALID_STORAGE_QUERY,
     ):
         self.write_secret("address", VALID_ADDR + "\n")
         self.write_secret("keypass", "fake-pass\n")
         (self.root / "secrets" / "gnokey").mkdir(exist_ok=True)
         gas_price_arg = shlex.quote(gas_price_output + "\n")
         deposit_arg = shlex.quote(deposit_output + "\n")
+        storage_price_arg = shlex.quote(storage_price_output + "\n")
         self.stub(
             "gnokey",
             'printf "gnokey" >> "$STUB_LOG"; { for a in "$@"; do printf " %s" "$a"; done; printf "\\n"; } >> "$STUB_LOG"\n'
@@ -182,10 +185,12 @@ class ShellScriptTests(unittest.TestCase):
             '  case "$2" in\n'
             f'    auth/gasprice) sequence_response "${{STUB_GAS_PRICE_SEQUENCE:-}}" "$STUB_LOG.gas-count" {gas_price_arg} "${{STUB_GAS_PRICE_RC_SEQUENCE:-}}" 0; exit "$SEQUENCE_RC" ;;\n'
             f'    params/vm:p:default_deposit) sequence_response "${{STUB_DEPOSIT_SEQUENCE:-}}" "$STUB_LOG.deposit-count" {deposit_arg} "${{STUB_DEPOSIT_RC_SEQUENCE:-}}" 0; exit "$SEQUENCE_RC" ;;\n'
+            f'    params/vm:p:storage_price) sequence_response "${{STUB_STORAGE_PRICE_SEQUENCE:-}}" "$STUB_LOG.storage-price-count" {storage_price_arg} "${{STUB_STORAGE_PRICE_RC_SEQUENCE:-}}" 0; exit "$SEQUENCE_RC" ;;\n'
             f'    bank/balances/*) sequence_response "${{STUB_BALANCE_SEQUENCE:-}}" "$STUB_LOG.balance-count" {shlex.quote(balance_output + chr(10))} "${{STUB_BALANCE_RC_SEQUENCE:-}}" {balance_rc}; exit "$SEQUENCE_RC" ;;\n'
             '  esac\n'
             f"  printf '%s\\n' '{balance_output}'\n"
             f"  exit {balance_rc}\n"
+            'elif [[ "$1" == "maketx" ]]; then if [[ " $* " == *" -simulate only "* ]]; then printf \'OK!\\nGAS WANTED: 40000000\\nGAS USED: 30000\\nHEIGHT:     0\\nTX HASH:    \\n\'; else printf \'OK!\\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\\n\'; fi; exit 0\n'
             "fi\n",
         )
 
@@ -265,7 +270,7 @@ class ShellScriptTests(unittest.TestCase):
         self.assertIn("abaixo do mínimo", r.stderr)
 
     def test_deploy_rejects_rpc_balance_below_minimum(self):
-        self.prepare_deploy(balance_output='height: 0\ndata: "1000000ugnot"')
+        self.prepare_deploy_with_storage_price(balance_output='height: 0\ndata: "1000ugnot"')
         r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
         self.assertEqual(r.returncode, 1)
         self.assertIn("saldo abaixo do mínimo", r.stderr)
@@ -289,7 +294,7 @@ class ShellScriptTests(unittest.TestCase):
         self.assertEqual(self.log_lines(), [])
 
     def test_deploy_broadcasts_with_expected_flags(self):
-        self.prepare_deploy()
+        self.prepare_deploy_with_storage_price()
         self.stub(
             "gnokey",
             '{ printf "gnokey"; for a in "$@"; do printf " %s" "$a"; done; printf "\\n"; } >> "$STUB_LOG"\n'
@@ -297,6 +302,7 @@ class ShellScriptTests(unittest.TestCase):
             '  case "$2" in\n'
             '    auth/gasprice) printf \'%s\\n\' "height: 0"; printf \'%s\\n\' \'data: {"gas":"1000","price":"1ugnot"}\'; exit 0 ;;\n'
             '    params/vm:p:default_deposit) printf \'%s\\n\' "height: 0"; printf \'%s\\n\' \'data: "4000000ugnot"\'; exit 0 ;;\n'
+            '    params/vm:p:storage_price) printf \'%s\\n\' "height: 0"; printf \'%s\\n\' \'data: "1ugnot"\'; exit 0 ;;\n'
             '  esac\n'
             '  printf \'%s\\n\' "height: 0"; printf \'%s\\n\' \'data: "5000000ugnot"\'; exit 0; fi\n'
             'if [[ "$1" == "maketx" ]]; then\n'
@@ -306,6 +312,7 @@ class ShellScriptTests(unittest.TestCase):
             '  for a in "$@"; do [[ "$prev" == "-pkgdir" ]] && pkgdir="$a"; prev="$a"; done\n'
             '  printf "gnomod=%s\\n" "$(cat "$pkgdir/gnomod.toml")" >> "$STUB_LOG"\n'
             '  printf "staged=%s\\n" "$(ls "$pkgdir" | tr "\\n" " ")" >> "$STUB_LOG"\n'
+            '  if [[ " $* " == *" -simulate only "* ]]; then printf "OK!\\nGAS WANTED: 40000000\\nGAS USED: 30000\\nHEIGHT:     0\\nTX HASH:    \\n"; else printf "OK!\\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\\n"; fi\n'
             'fi\n',
         )
         (self.root / "realms" / "lotbook" / "lotbook_test.gno").write_text("package lotbook\n", encoding="utf-8")
@@ -314,25 +321,27 @@ class ShellScriptTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         lines = self.log_lines()
         maketx = [ln for ln in lines if ln.startswith("gnokey maketx addpkg")]
-        self.assertEqual(len(maketx), 1, lines)
-        cmd = maketx[0]
+        self.assertEqual(len(maketx), 2, lines)
+        self.assertIn("-simulate only", maketx[0])
+        self.assertNotIn("-simulate only", maketx[1])
+        cmd = maketx[1]
         for expected in (
             "-broadcast=true",
             f"-pkgpath gno.land/r/{VALID_ADDR}/lotbook",
             "-gas-fee 44000ugnot",
             "-gas-wanted 40000000",
-            "-max-deposit 4000000ugnot",
+            "-max-deposit 198ugnot",
             "-chainid onyx-1",
             "-insecure-password-stdin",
             "lotbook-onyx",
         ):
             self.assertIn(expected, cmd)
         gnomod = [ln for ln in lines if ln.startswith("gnomod=")]
-        self.assertEqual(len(gnomod), 1)
-        self.assertIn(f'module = "gno.land/r/{VALID_ADDR}/lotbook"', gnomod[0])
-        self.assertIn("staged=gnomod.toml lotbook.gno ", lines)
+        self.assertEqual(len(gnomod), 2)
+        self.assertTrue(all(f'module = "gno.land/r/{VALID_ADDR}/lotbook"' in line for line in gnomod))
+        self.assertEqual(sum(line == "staged=gnomod.toml lotbook.gno " for line in lines), 2)
         self.assertNotIn("fake-pass", self.stub_log.read_text(encoding="utf-8"))
-        self.assertEqual(self.stub_stdin.read_text(encoding="utf-8"), "fake-pass\n")
+        self.assertEqual(self.stub_stdin.read_text(encoding="utf-8"), "fake-pass\nfake-pass\n")
 
     def test_deploy_accepts_the_real_balance_output(self):
         # gnokey prints "height: 0" on successful queries too (seen on Onyx 2026-12-10).
@@ -351,18 +360,22 @@ class ShellScriptTests(unittest.TestCase):
         return [ln for ln in self.log_lines() if ln.startswith("gnokey maketx addpkg")]
 
     def test_deploy_onyx_queries_live_gas_price_and_deposit(self):
-        self.prepare_deploy()
+        self.prepare_deploy_with_storage_price()
         r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         queries = [ln for ln in self.log_lines() if ln.startswith("gnokey query")]
         self.assertTrue(any("auth/gasprice" in ln for ln in queries), queries)
         self.assertTrue(any("params/vm:p:default_deposit" in ln for ln in queries), queries)
+        self.assertTrue(any("params/vm:p:storage_price" in ln for ln in queries), queries)
 
     def test_deploy_onyx_uses_live_deposit_cap_instead_of_local_constant(self):
-        self.prepare_deploy(deposit_output='height: 0\ndata: "2700000ugnot"')
+        self.prepare_deploy_with_storage_price(
+            deposit_output='height: 0\ndata: "2700000ugnot"',
+            storage_price_output='height: 0\ndata: "100ugnot"',
+        )
         r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("-max-deposit 2700000ugnot", self._onyx_broadcast_lines()[0])
+        self.assertIn("-max-deposit 19800ugnot", self._onyx_broadcast_lines()[0])
 
     def test_deploy_onyx_rejects_invalid_live_gas_price(self):
         for output in (
@@ -401,7 +414,7 @@ class ShellScriptTests(unittest.TestCase):
         r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
         self.assertEqual(r.returncode, 1)
         self.assertIn("teto de segurança", r.stderr)
-        self.assertEqual(self._onyx_broadcast_lines(), [])
+        self.assertEqual([line for line in self._onyx_broadcast_lines() if "-simulate only" not in line], [])
 
     def test_deploy_onyx_refuses_gas_price_that_changed_before_broadcast(self):
         self.prepare_deploy()
@@ -409,6 +422,7 @@ class ShellScriptTests(unittest.TestCase):
         gas_first = shlex.quote('height: 0\ndata: {"gas":"1000","price":"1ugnot"}\n')
         gas_second = shlex.quote('height: 0\ndata: {"gas":"1000","price":"2ugnot"}\n')
         deposit = shlex.quote('height: 0\ndata: "4000000ugnot"\n')
+        storage_price = shlex.quote('height: 0\ndata: "1ugnot"\n')
         self.stub(
             "gnokey",
             'printf "gnokey" >> "$STUB_LOG"; { for a in "$@"; do printf " %s" "$a"; done; printf "\\n"; } >> "$STUB_LOG"\n'
@@ -418,14 +432,15 @@ class ShellScriptTests(unittest.TestCase):
             f'      if (( count > 1 )); then printf \'%s\' {gas_second}; exit 0; fi\n'
             f'      printf \'%s\' {gas_first}; exit 0 ;;\n'
             f'    params/vm:p:default_deposit) printf \'%s\' {deposit}; exit 0 ;;\n'
+            f'    params/vm:p:storage_price) printf \'%s\' {storage_price}; exit 0 ;;\n'
             '  esac\n'
             '  printf \'%s\\n\' "height: 0"; printf \'%s\\n\' \'data: "5000000ugnot"\'; exit 0\n'
-            'fi\n',
+            'elif [[ "$1" == "maketx" ]]; then printf \'OK!\\nGAS WANTED: 40000000\\nGAS USED: 30000\\nHEIGHT: 0\\nTX HASH:\\n\'; fi\n',
         )
         r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
         self.assertEqual(r.returncode, 1)
         self.assertIn("preço de gas", r.stderr)
-        self.assertEqual(self._onyx_broadcast_lines(), [])
+        self.assertEqual([line for line in self._onyx_broadcast_lines() if "-simulate only" not in line], [])
 
     def test_deploy_onyx_refuses_balance_drop_after_confirmation(self):
         self.prepare_deploy()
@@ -436,7 +451,7 @@ class ShellScriptTests(unittest.TestCase):
         )
         self.assertEqual(r.returncode, 1)
         self.assertIn("saldo abaixo do mínimo", r.stderr)
-        self.assertEqual(self._onyx_broadcast_lines(), [])
+        self.assertEqual([line for line in self._onyx_broadcast_lines() if "-simulate only" not in line], [])
 
     def test_deploy_onyx_refuses_live_deposit_increase_after_confirmation(self):
         self.prepare_deploy()
@@ -447,7 +462,7 @@ class ShellScriptTests(unittest.TestCase):
         )
         self.assertEqual(r.returncode, 1)
         self.assertIn("storage-deposit", r.stderr)
-        self.assertEqual(self._onyx_broadcast_lines(), [])
+        self.assertEqual([line for line in self._onyx_broadcast_lines() if "-simulate only" not in line], [])
 
     def test_deploy_onyx_refuses_package_path_occupied_after_confirmation(self):
         self.prepare_deploy()
@@ -458,7 +473,7 @@ class ShellScriptTests(unittest.TestCase):
         )
         self.assertEqual(r.returncode, 1)
         self.assertIn("package path status is 'live'", r.stderr)
-        self.assertEqual(self._onyx_broadcast_lines(), [])
+        self.assertEqual([line for line in self._onyx_broadcast_lines() if "-simulate only" not in line], [])
 
     def test_deploy_onyx_rejects_oversized_balance(self):
         self.prepare_deploy(balance_output='height: 0\ndata: "99999999999999999ugnot"')
@@ -485,7 +500,7 @@ class ShellScriptTests(unittest.TestCase):
                 )
                 self.assertEqual(r.returncode, 1, r.stderr)
                 self.assertIn(message, r.stderr)
-                self.assertEqual(self._onyx_broadcast_lines(), [])
+                self.assertEqual([line for line in self._onyx_broadcast_lines() if "-simulate only" not in line], [])
 
     def test_deploy_onyx_refuses_malformed_fresh_balance_and_deposit(self):
         cases = (
@@ -504,7 +519,7 @@ class ShellScriptTests(unittest.TestCase):
                 )
                 self.assertEqual(r.returncode, 1, r.stderr)
                 self.assertIn(message, r.stderr)
-                self.assertEqual(self._onyx_broadcast_lines(), [])
+                self.assertEqual([line for line in self._onyx_broadcast_lines() if "-simulate only" not in line], [])
 
     def test_deploy_onyx_refuses_malformed_fresh_gas_price(self):
         self.prepare_deploy()
@@ -515,7 +530,407 @@ class ShellScriptTests(unittest.TestCase):
         )
         self.assertEqual(r.returncode, 1)
         self.assertIn("could not parse live gas price", r.stderr)
+        self.assertEqual([line for line in self._onyx_broadcast_lines() if "-simulate only" not in line], [])
+
+    # -- deploy_onyx.sh storage-deposit estimation (new regression tests) --
+    def prepare_deploy_with_storage_price(
+        self,
+        balance_output='height: 0\ndata: "5000000ugnot"',
+        balance_rc=0,
+        gas_price_output='height: 0\ndata: {"gas":"1000","price":"1ugnot"}',
+        deposit_output='height: 0\ndata: "4000000ugnot"',
+        storage_price_output='height: 0\ndata: "1ugnot"',
+        simulation_output='OK!\nGAS WANTED: 40000000\nGAS USED: 30000\nHEIGHT:     0\nTX HASH:    \n',
+    ):
+        """Extended prepare_deploy that also handles the storage_price query."""
+        self.write_secret("address", VALID_ADDR + "\n")
+        self.write_secret("keypass", "fake-pass\n")
+        (self.root / "secrets" / "gnokey").mkdir(exist_ok=True)
+        gas_price_arg = shlex.quote(gas_price_output + "\n")
+        deposit_arg = shlex.quote(deposit_output + "\n")
+        storage_price_arg = shlex.quote(storage_price_output + "\n")
+        balance_arg = shlex.quote(balance_output + "\n")
+        broadcast_response = 'OK!\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n'
+        broadcast_arg = shlex.quote(broadcast_response)
+        simulation_arg = shlex.quote(simulation_output)
+        self.stub(
+            "gnokey",
+            'printf "gnokey" >> "$STUB_LOG"; { for a in "$@"; do printf " %s" "$a"; done; printf "\\n"; } >> "$STUB_LOG"\n'
+            'sequence_response() { local sequence="$1" count_file="$2" fallback="$3" rc_sequence="$4" fallback_rc="$5" count=0 index; '
+            'SEQUENCE_RC="$fallback_rc"; '
+            '[[ -z "$sequence" && -z "$rc_sequence" ]] && { printf "%b" "$fallback"; return; }; '
+            '[[ ! -f "$count_file" ]] || count="$(cat "$count_file")"; count=$((count + 1)); '
+            'printf "%s" "$count" > "$count_file"; IFS="|" read -r -a responses <<< "$sequence"; '
+            'index=$((count - 1)); '
+            'if (( ${#responses[@]} > 0 )); then (( index < ${#responses[@]} )) || index=$((${#responses[@]} - 1)); printf "%b" "${responses[$index]}"; else printf "%b" "$fallback"; fi; '
+            'if [[ -n "$rc_sequence" ]]; then IFS="|" read -r -a rcs <<< "$rc_sequence"; (( index < ${#rcs[@]} )) || index=$((${#rcs[@]} - 1)); SEQUENCE_RC="${rcs[$index]}"; fi; }\n'
+            'if [[ "$1" == "query" ]]; then\n'
+            '  case "$2" in\n'
+            f'    auth/gasprice) sequence_response "${{STUB_GAS_PRICE_SEQUENCE:-}}" "$STUB_LOG.gas-count" {gas_price_arg} "${{STUB_GAS_PRICE_RC_SEQUENCE:-}}" 0; exit "$SEQUENCE_RC" ;;\n'
+            f'    params/vm:p:default_deposit) sequence_response "${{STUB_DEPOSIT_SEQUENCE:-}}" "$STUB_LOG.deposit-count" {deposit_arg} "${{STUB_DEPOSIT_RC_SEQUENCE:-}}" 0; exit "$SEQUENCE_RC" ;;\n'
+            f'    params/vm:p:storage_price) sequence_response "${{STUB_STORAGE_PRICE_SEQUENCE:-}}" "$STUB_LOG.storage-price-count" {storage_price_arg} "${{STUB_STORAGE_PRICE_RC_SEQUENCE:-}}" 0; exit "$SEQUENCE_RC" ;;\n'
+            f'    bank/balances/*) sequence_response "${{STUB_BALANCE_SEQUENCE:-}}" "$STUB_LOG.balance-count" {balance_arg} "${{STUB_BALANCE_RC_SEQUENCE:-}}" {balance_rc}; exit "$SEQUENCE_RC" ;;\n'
+            '  esac\n'
+            f"  printf '%s\\n' '{balance_output}'\n"
+            f"  exit {balance_rc}\n"
+            'elif [[ "$1" == "maketx" ]]; then\n'
+            '  cat >> "$STUB_STDIN"\n'
+            f'  if [[ " $* " == *" -simulate only "* ]]; then printf \'%s\' {simulation_arg}; else printf \'%s\' {broadcast_arg}; fi\n'
+            '  exit 0\n'
+            "fi\n",
+        )
+
+    def test_deploy_onyx_storage_deposit_calculation(self):
+        """Test that the storage deposit is calculated as staged_bytes * storage_price * 2."""
+        self.prepare_deploy_with_storage_price(storage_price_output='height: 0\ndata: "2ugnot"')
+        r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        # Check that the estimate was calculated and used
+        lines = self.log_lines()
+        estimate = next(ln for ln in r.stdout.splitlines() if "Estimated storage deposit" in ln)
+        self.assertIn("Estimated storage deposit (2x margin)", estimate)
+
+    def test_deploy_onyx_storage_estimate_uses_exact_staged_file_bytes(self):
+        self.prepare_deploy_with_storage_price(storage_price_output='height: 0\ndata: "2ugnot"')
+        result = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        manifest = f'module = "gno.land/r/{VALID_ADDR}/lotbook"\ngno = "0.9"\n'.encode()
+        expected = (len(b"package lotbook\n") + len(manifest)) * 2 * 2
+        self.assertIn(f"Estimated storage deposit (2x margin): {expected} ugnot", result.stdout)
+
+    def test_deploy_onyx_insufficient_balance_for_estimated_deposit(self):
+        """Test that deploy fails when balance < gas_fee + estimated_deposit."""
+        # Low balance that covers gas but not gas + estimated deposit
+        self.prepare_deploy_with_storage_price(
+            balance_output='height: 0\ndata: "50000ugnot"',
+            storage_price_output='height: 0\ndata: "100ugnot"',
+        )
+        r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("saldo abaixo do mínimo", r.stderr)
         self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_rejects_malformed_storage_price(self):
+        """Test that malformed storage_price responses are rejected."""
+        for output in (
+            'height: 0\ndata: ""',
+            'height: 0\ndata: "not-a-number"',
+            'height: 0\ndata: "1AGNOT"',
+        ):
+            with self.subTest(output=output):
+                self.stub_log.write_text("", encoding="utf-8")
+                self.prepare_deploy_with_storage_price(storage_price_output=output)
+                r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("could not parse storage_price", r.stderr)
+                self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_rejects_zero_storage_price(self):
+        """Test that zero storage_price is rejected."""
+        self.stub_log.write_text("", encoding="utf-8")
+        self.prepare_deploy_with_storage_price(storage_price_output='height: 0\ndata: "0ugnot"')
+        r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("storage_price is outside the allowed bounds", r.stderr)
+        self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_rejects_stale_or_error_storage_price_envelope(self):
+        for output in (
+            'height: 0\ndata: "100ugnot"\nLog: stale',
+            'Error: failed\nheight: 0\ndata: "100ugnot"',
+            'height: 0\ndata: "100ugnot"\ndata: "2ugnot"',
+        ):
+            with self.subTest(output=output):
+                self.stub_log.write_text("", encoding="utf-8")
+                self.prepare_deploy_with_storage_price(storage_price_output=output)
+                r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+                self.assertNotEqual(r.returncode, 0)
+                self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_storage_price_requires_exact_response_envelope(self):
+        for output in (
+            'height: 0\ndata: "-100ugnot"',
+            'height: 0\ndata: ""\n100ugnot',
+            'height: 0\nmetadata: "100ugnot"\ndata: ""',
+            'height: 0\ndata: "100ugnotgarbage"',
+            'height: 0\ndata: "100ugnot,200ugnot"',
+            'height: 0\ndata: "100ugnot"\nextra: field',
+        ):
+            with self.subTest(output=output):
+                self.prepare_deploy_with_storage_price(storage_price_output=output)
+                result = self.run_script("deploy_onyx.sh")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_rejects_leading_zero_storage_price(self):
+        self.prepare_deploy_with_storage_price(storage_price_output='height: 0\ndata: "010ugnot"')
+        r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Estimated storage deposit (2x margin): 1980 ugnot", r.stdout)
+
+    def test_deploy_onyx_rejects_oversized_storage_price(self):
+        """Test that oversized storage_price is rejected."""
+        self.stub_log.write_text("", encoding="utf-8")
+        self.prepare_deploy_with_storage_price(storage_price_output='height: 0\ndata: "99999999999999999999ugnot"')
+        r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("could not parse storage_price", r.stderr)
+        self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_rejects_estimate_over_cap(self):
+        """Test that deploy fails when estimated deposit exceeds default_deposit cap."""
+        # Use a very high storage_price so estimate > max_deposit (4000000)
+        self.stub_log.write_text("", encoding="utf-8")
+        self.prepare_deploy_with_storage_price(
+            deposit_output='height: 0\ndata: "4000000ugnot"',
+            storage_price_output='height: 0\ndata: "1000000000ugnot"',
+        )
+        r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("exceeds the live default_deposit cap", r.stderr)
+        self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_refuses_storage_price_change_before_broadcast(self):
+        """Test that deploy aborts if storage_price changes between estimate and broadcast."""
+        self.prepare_deploy_with_storage_price()
+        r = self.run_script(
+            "deploy_onyx.sh",
+            stdin="DEPLOY LOTBOOK ONYX\n",
+            STUB_STORAGE_PRICE_SEQUENCE='height: 0\\ndata: "1ugnot"|height: 0\\ndata: "2ugnot"',
+        )
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("storage_price Onyx mudou desde a estimativa", r.stderr)
+        self.assertEqual([line for line in self._onyx_broadcast_lines() if "-simulate only" not in line], [])
+
+    def test_deploy_onyx_refuses_changed_default_deposit_before_broadcast(self):
+        self.prepare_deploy_with_storage_price()
+        r = self.run_script(
+            "deploy_onyx.sh",
+            stdin="DEPLOY LOTBOOK ONYX\n",
+            STUB_DEPOSIT_SEQUENCE='height: 0\\ndata: "4000000ugnot"|height: 0\\ndata: "5000000ugnot"',
+        )
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("storage-deposit Onyx mudou", r.stderr)
+        self.assertEqual([line for line in self._onyx_broadcast_lines() if "-simulate only" not in line], [])
+
+    def test_deploy_onyx_queries_storage_price(self):
+        """Test that storage_price is queried before estimation."""
+        self.prepare_deploy_with_storage_price()
+        r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        queries = [ln for ln in self.log_lines() if ln.startswith("gnokey query")]
+        self.assertTrue(any("params/vm:p:storage_price" in ln for ln in queries), queries)
+
+    def test_deploy_onyx_refuses_failed_estimated_deposit_simulation(self):
+        self.prepare_deploy_with_storage_price(
+            simulation_output='OK!\nERROR: not enough deposit\nGAS USED: 30000\nHEIGHT:     0\nTX HASH:    \n',
+        )
+        r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("estimated-deposit simulation did not prove success", r.stderr)
+        self.assertEqual([line for line in self._onyx_broadcast_lines() if "-simulate only" not in line], [])
+
+    def test_deploy_onyx_simulates_before_owner_confirmation(self):
+        self.prepare_deploy_with_storage_price()
+        result = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        maketx = [line for line in self.log_lines() if line.startswith("gnokey maketx addpkg")]
+        self.assertEqual(len(maketx), 2)
+        self.assertIn("-simulate only", maketx[0])
+        self.assertNotIn("-simulate only", maketx[1])
+        self.assertLess(result.stdout.index("Simulando addpkg"), result.stdout.index("Transmitindo"))
+
+    def test_deploy_onyx_rejects_invalid_simulation_success_markers(self):
+        for simulation in (
+            'NOT OK!\nGAS WANTED: 40000000\nGAS USED: 30000\nHEIGHT: 0\nTX HASH:\n',
+            'OK!\nGAS WANTED: 1\nGAS USED: 30000\nHEIGHT: 0\nTX HASH:\n',
+            'OK!\nGAS WANTED: 40000000\nGAS USED: 40000001\nHEIGHT: 0\nTX HASH:\n',
+            'OK!\nGAS WANTED: 40000000\nGAS USED: 30000\nHEIGHT: 0\nTX HASH:\nLog: failed',
+        ):
+            with self.subTest(simulation=simulation):
+                self.prepare_deploy_with_storage_price(simulation_output=simulation)
+                result = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual([line for line in self._onyx_broadcast_lines() if "-simulate only" not in line], [])
+
+    def test_deploy_onyx_simulation_and_broadcast_use_same_deposit_cap(self):
+        self.prepare_deploy_with_storage_price(storage_price_output='height: 0\ndata: "2ugnot"')
+        result = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = [line for line in self.log_lines() if line.startswith("gnokey maketx addpkg")]
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0].split("-max-deposit ", 1)[1].split()[0], calls[1].split("-max-deposit ", 1)[1].split()[0])
+
+
+    # -- deploy_mainnet.sh storage-deposit estimation (new regression tests) --
+    def prepare_mainnet_deploy_with_storage_price(
+        self,
+        balance="100000000ugnot",
+        paths="",
+        qpaths_response=None,
+        simulation_response="OK!\nGAS WANTED: 40000000\nGAS USED:   30000000\nHEIGHT:     0\nTX HASH:     \n",
+        gas_price_response='height: 0\ndata: {"gas":"1000","price":"1ugnot"}\n',
+        deposit_response='height: 0\ndata: "100000000ugnot"\n',
+        storage_price_response='height: 0\ndata: "1ugnot"\n',
+    ):
+        """Extended prepare_mainnet_deploy that also handles the storage_price query."""
+        self.write_secret("address", VALID_ADDR + "\n")
+        self.write_secret("keypass", "fake-pass\n")
+        (self.root / "secrets" / "gnokey").mkdir(exist_ok=True)
+        balance_output = shlex.quote(f'height: 0\ndata: "{balance}"\n')
+        path_output = shlex.quote(
+            qpaths_response if qpaths_response is not None else f'height: 0\ndata: "{paths}"\n'
+        )
+        simulation_output = shlex.quote(simulation_response)
+        gas_price_output = shlex.quote(gas_price_response)
+        deposit_output = shlex.quote(deposit_response)
+        storage_price_output = shlex.quote(storage_price_response)
+        balance_count_file = shlex.quote(f"{self.stub_log}.balance-count")
+        paths_count_file = shlex.quote(f"{self.stub_log}.paths-count")
+        gas_price_count_file = shlex.quote(f"{self.stub_log}.gas-price-count")
+        storage_price_count_file = shlex.quote(f"{self.stub_log}.storage-price-count")
+        storage_price_response_arg = shlex.quote(storage_price_response)
+        self.stub(
+            "gnokey",
+            'printf "gnokey" >> "$STUB_LOG"; for a in "$@"; do printf " %s" "$a" >> "$STUB_LOG"; done; printf "\\n" >> "$STUB_LOG"\n'
+            'if [[ "$1" == "query" ]]; then\n'
+            '  case "$2" in\n'
+            f'    bank/balances/{VALID_ADDR})\n'
+            f'      count_file={balance_count_file}; count=0; [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"; count=$((count + 1)); printf "%s" "$count" > "$count_file"\n'
+            '      if (( count > 1 )); then\n'
+            '        if [[ "${FRESH_BALANCE_FAIL:-0}" == "1" ]]; then echo "fresh balance RPC failure" >&2; exit 7; fi\n'
+            '        if [[ "${FRESH_BALANCE_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$FRESH_BALANCE_RESPONSE"; exit 0; fi\n'
+            '      fi\n'
+            f'      printf \'%s\' {balance_output} ;;\n'
+            f'    auth/gasprice) count_file={gas_price_count_file}; count=0; [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"; count=$((count + 1)); printf "%s" "$count" > "$count_file";\n'
+            '      if (( count > 1 )) && [[ "${FRESH_GAS_PRICE_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$FRESH_GAS_PRICE_RESPONSE"; exit 0; fi;\n'
+            '      printf \'%s\' ' + gas_price_output + ' ;;\n'
+            '    params/vm:p:default_deposit) printf \'%s\' ' + deposit_output + ' ;;\n'
+            '    params/vm:p:storage_price) count_file=' + storage_price_count_file + '; count=0; [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"; count=$((count + 1)); printf "%s" "$count" > "$count_file";\n'
+            '      if (( count > 1 )) && [[ "${FRESH_STORAGE_PRICE_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$FRESH_STORAGE_PRICE_RESPONSE"; exit 0; fi;\n'
+            '      printf \'%s\' ' + storage_price_response_arg + ' ;;\n'
+            f'    vm/qpaths\\?limit=100)\n'
+            f'      count_file={paths_count_file}; count=0; [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"; count=$((count + 1)); printf "%s" "$count" > "$count_file"\n'
+            '      if (( count > 1 )); then\n'
+            '        if [[ "${FRESH_PATH_FAIL:-0}" == "1" ]]; then echo "fresh package-path RPC failure" >&2; exit 8; fi\n'
+            '        if [[ "${FRESH_PATH_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$FRESH_PATH_RESPONSE"; exit 0; fi\n'
+            '      fi\n'
+            '      printf \'%s\' ' + path_output + ' ;;\n'
+            '    *) exit 2 ;;\n'
+            '  esac\n'
+            'elif [[ "$1" == "maketx" ]]; then\n'
+            '  cat >> "$STUB_STDIN"\n'
+            '  if [[ " $* " == *" -simulate only "* ]]; then\n'
+            '    printf \'%s\' ' + simulation_output + '\n'
+            '  else if [[ "${BROADCAST_FAIL:-0}" == "1" ]]; then echo "broadcast RPC failure" >&2; exit 9; '
+            'elif [[ "${BROADCAST_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$BROADCAST_RESPONSE"; '
+            'else printf \'OK!\\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\\n\'; fi; fi\n'
+            'fi\n',
+        )
+
+    def test_mainnet_deploy_estimates_deposit_when_no_cost_markers(self):
+        """Test that mainnet estimates deposit when simulation omits STORAGE FEE/TOTAL TX COST (gnokey v1.8.1)."""
+        # Simulation without cost markers (gnokey v1.8.1 format)
+        sim_response = (
+            "OK!\nGAS WANTED: 40000000\nGAS USED:   30000000\nHEIGHT:     0\n"
+            "TX HASH:     \n"
+        )
+        self.prepare_mainnet_deploy_with_storage_price(
+            simulation_response=sim_response,
+            storage_price_response='height: 0\ndata: "2ugnot"\n',
+        )
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("using estimated deposit", r.stdout)
+        self.assertIn("Estimated storage deposit (2x margin)", r.stdout)
+
+    def test_mainnet_deploy_uses_parsed_cost_when_markers_present(self):
+        """Test that mainnet uses parsed STORAGE FEE/TOTAL TX COST when present (marker-present compatibility)."""
+        sim_response = (
+            "OK!\nGAS WANTED: 40000000\nGAS USED:   30000000\nHEIGHT:     0\n"
+            "STORAGE FEE:    2700000ugnot\nTOTAL TX COST:  2744000ugnot\nTX HASH:     \n"
+        )
+        self.prepare_mainnet_deploy_with_storage_price(
+            simulation_response=sim_response,
+        )
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("STORAGE FEE:", r.stdout)
+        self.assertNotIn("using estimated deposit", r.stdout)
+
+    def test_mainnet_deploy_rejects_estimate_over_cap(self):
+        """Test that mainnet simulation fails when estimated deposit exceeds default_deposit cap."""
+        sim_response = (
+            "OK!\nGAS WANTED: 40000000\nGAS USED:   30000000\nHEIGHT:     0\n"
+            "TX HASH:     \n"
+        )
+        self.prepare_mainnet_deploy_with_storage_price(
+            simulation_response=sim_response,
+            deposit_response='height: 0\ndata: "1000000ugnot"\n',
+            storage_price_response='height: 0\ndata: "1000000000ugnot"\n',
+        )
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("exceeds the live default_deposit cap", r.stderr)
+
+    def test_mainnet_deploy_rejects_malformed_storage_price(self):
+        """Test that mainnet rejects malformed storage_price."""
+        sim_response = (
+            "OK!\nGAS WANTED: 40000000\nGAS USED:   30000000\nHEIGHT:     0\n"
+            "TX HASH:     \n"
+        )
+        self.prepare_mainnet_deploy_with_storage_price(
+            simulation_response=sim_response,
+            storage_price_response='height: 0\ndata: "not-a-number"\n',
+        )
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("could not parse storage_price", r.stderr)
+
+    def test_mainnet_deploy_rejects_unanchored_simulation_markers_and_gas_bounds(self):
+        for simulation in (
+            "NOT OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\nTX HASH:\n",
+            "OK!\nGAS WANTED: 1\nGAS USED: 30000000\nHEIGHT: 0\nTX HASH:\n",
+            "OK!\nGAS WANTED: 40000000\nGAS USED: 40000001\nHEIGHT: 0\nTX HASH:\n",
+            "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\nTX HASH:\nError: failed\n",
+        ):
+            with self.subTest(simulation=simulation):
+                self.prepare_mainnet_deploy_with_storage_price(simulation_response=simulation)
+                result = self.run_script("deploy_mainnet.sh")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(any(line.startswith("gnokey maketx addpkg") and "-simulate only" not in line for line in self.log_lines()))
+
+    def test_mainnet_deploy_refuses_storage_price_change_before_broadcast(self):
+        """Test that mainnet broadcast aborts if storage_price changes after simulation."""
+        sim_response = (
+            "OK!\nGAS WANTED: 40000000\nGAS USED:   30000000\nHEIGHT:     0\n"
+            "TX HASH:     \n"
+        )
+        self.prepare_mainnet_deploy_with_storage_price(
+            simulation_response=sim_response,
+            storage_price_response='height: 0\ndata: "1ugnot"\n',
+            balance="100000000ugnot",
+        )
+        r = self.run_script(
+            "deploy_mainnet.sh", script_args=("--broadcast",),
+            stdin="DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            FRESH_STORAGE_PRICE_RESPONSE='height: 0\ndata: "2ugnot"\n',
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("mainnet storage price changed", r.stderr)
+        self.assertFalse(any(ln.startswith("gnokey maketx addpkg") and "-simulate only" not in ln for ln in self.log_lines()))
+
+    def test_mainnet_deploy_storage_price_queried_during_simulation(self):
+        """Test that storage_price is queried when simulation has no cost markers."""
+        sim_response = (
+            "OK!\nGAS WANTED: 40000000\nGAS USED:   30000000\nHEIGHT:     0\n"
+            "TX HASH:     \n"
+        )
+        self.prepare_mainnet_deploy_with_storage_price(simulation_response=sim_response)
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        queries = [ln for ln in self.log_lines() if ln.startswith("gnokey query")]
+        self.assertTrue(any("params/vm:p:storage_price" in ln for ln in queries), queries)
 
     def test_setup_gno_ci_reuses_exact_pinned_install_without_network_or_deletion(self):
         install_root = self.root / "gno-install"
@@ -643,19 +1058,20 @@ class ShellScriptTests(unittest.TestCase):
         )
 
     def test_mainnet_deploy_defaults_to_simulation_only(self):
-        self.prepare_mainnet_deploy()
+        self.prepare_mainnet_deploy_with_storage_price()
         r = self.run_script("deploy_mainnet.sh")
         self.assertEqual(r.returncode, 0, r.stderr)
         lines = self.log_lines()
         maketx = [line for line in lines if line.startswith("gnokey maketx addpkg")]
-        self.assertEqual(len(maketx), 1, lines)
-        self.assertIn("-broadcast=true", maketx[0])
-        self.assertIn("-simulate only", maketx[0])
-        self.assertIn("-chainid gnoland-1", maketx[0])
-        self.assertIn("-remote https://rpc.gno.land:443", maketx[0])
+        self.assertEqual(len(maketx), 2, lines)
+        self.assertTrue(all("-broadcast=true" in line for line in maketx))
+        self.assertTrue(all("-simulate only" in line for line in maketx))
+        self.assertTrue(all("-chainid gnoland-1" in line for line in maketx))
+        self.assertTrue(all("-remote https://rpc.gno.land:443" in line for line in maketx))
+        self.assertIn("-max-deposit 198ugnot", maketx[-1])
         self.assertIn("DEPLOY LOTBOOK MAINNET PERMANENTLY", r.stdout)
         self.assertNotIn("fake-pass", self.stub_log.read_text(encoding="utf-8"))
-        self.assertEqual(self.stub_stdin.read_text(encoding="utf-8"), "fake-pass\n")
+        self.assertEqual(self.stub_stdin.read_text(encoding="utf-8"), "fake-pass\nfake-pass\n")
 
     def test_mainnet_deploy_still_simulates_when_balance_is_unconfirmed(self):
         self.prepare_mainnet_deploy(balance="")
@@ -714,7 +1130,7 @@ class ShellScriptTests(unittest.TestCase):
         ))
         r = self.run_script("deploy_mainnet.sh")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("does not prove a read-only", r.stderr)
+        self.assertIn("simulation output was incomplete", r.stderr)
 
     def test_mainnet_deploy_rejects_malformed_package_path_response(self):
         self.prepare_mainnet_deploy(qpaths_response="not a gnokey response\n")
@@ -821,10 +1237,10 @@ class ShellScriptTests(unittest.TestCase):
             "deploy_mainnet.sh",
             "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
             script_args=("--broadcast",),
-            FRESH_PATH_RESPONSE=f'height: 0\ndata: "gno.land/r/{VALID_ADDR}/lotbook"\n',
+            STUB_PKG_STATUS_SEQUENCE="absent|live",
         )
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("package path appeared", r.stderr)
+        self.assertIn("package path status is 'live'", r.stderr)
         self.assertFalse(any(line.startswith("gnokey maketx addpkg") and "-simulate only" not in line for line in self.log_lines()))
 
     def test_mainnet_deploy_refuses_changed_fresh_gas_price(self):
@@ -1022,7 +1438,7 @@ class ShellScriptTests(unittest.TestCase):
         )
         r = self.run_script("deploy_mainnet.sh")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("does not prove a read-only", r.stderr)
+        self.assertIn("simulation response does not prove a read-only", r.stderr)
 
     # -- gen_testnet_key.sh ---------------------------------------------
     def test_gen_key_reuses_existing_key(self):
