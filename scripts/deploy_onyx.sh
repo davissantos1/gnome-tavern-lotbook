@@ -106,6 +106,38 @@ parse_ugnot() {
   fi
 }
 
+# Validate the live default-deposit answer against the ceiling. Shared by the
+# preflight query and the fresh query taken right before broadcast, so both
+# paths fail closed on a missing, malformed or out-of-bounds value.
+parse_deposit_result() {
+  local result="$1"
+  local label="$2"
+  local amount
+  amount="$(parse_ugnot "$result")" || amount=""
+  if [[ ! "$amount" =~ ^[0-9]+$ ]] || (( amount <= 0 || amount > MAX_DEPOSIT )); then
+    echo "$label: depósito padrão inválido; deploy cancelado" >&2
+    return 1
+  fi
+  printf '%s' "$amount"
+}
+
+# Extract the ugnot balance from a validated query answer. Fails closed when
+# the answer carries no ugnot amount.
+parse_balance_result() {
+  local result="$1"
+  local label="$2"
+  local amount=''
+  local pattern='(^|[[:space:]",])[0-9]+ugnot($|[[:space:]",])'
+  if [[ "$result" =~ $pattern ]]; then
+    amount="${BASH_REMATCH[0]//[^0-9]/}"
+  fi
+  if [[ -z "$amount" ]]; then
+    echo "$label: saldo ugnot não confirmado pela RPC; deploy cancelado" >&2
+    return 1
+  fi
+  printf '%s' "$((10#$amount))"
+}
+
 # Read the live Onyx gas price unit and amount. Both fields must be present,
 # numeric and inside the bounds; otherwise the caller cancels the deploy.
 read_gas_price() {
@@ -149,11 +181,7 @@ if (( gas_fee <= 0 || gas_fee > MAX_GAS_FEE )); then
   exit 1
 fi
 deposit_result="$(query_required params/vm:p:default_deposit "consulta de storage-deposit")" || exit 1
-max_deposit="$(parse_ugnot "$deposit_result")" || max_deposit=""
-if [[ ! "$max_deposit" =~ ^[0-9]+$ ]] || (( max_deposit <= 0 || max_deposit > MAX_DEPOSIT )); then
-  echo "consulta de storage-deposit: depósito padrão inválido; deploy cancelado" >&2
-  exit 1
-fi
+max_deposit="$(parse_deposit_result "$deposit_result" "consulta de storage-deposit")" || exit 1
 REQUIRED_UGNOT=$((gas_fee + max_deposit))
 echo "Gas Onyx: ${GAS_WANTED} gas a ${LIVE_GAS_PRICE}ugnot/${LIVE_GAS_UNITS} gas = ${gas_fee}ugnot; depósito máximo ${max_deposit}ugnot."
 
@@ -167,16 +195,8 @@ printf '%s\n' "$balance_result"
 # Extract ugnot amount from RPC response; handle formats like:
 #   data: "100000000ugnot"
 #   height: 0 (may appear alongside a valid balance)
-ugnot_extracted=''
-ugnot_amount='(^|[[:space:]",])[0-9]+ugnot($|[[:space:]",])'
-if [[ "$balance_result" =~ $ugnot_amount ]]; then
-  ugnot_extracted="${BASH_REMATCH[0]//[^0-9]/}"
-fi
-if [[ -z "$ugnot_extracted" ]]; then
-  echo "saldo ugnot não confirmado pela RPC; deploy cancelado" >&2
-  exit 1
-fi
-if (( 10#$ugnot_extracted < REQUIRED_UGNOT )); then
+ugnot_extracted="$(parse_balance_result "$balance_result" "consulta de saldo")" || exit 1
+if (( ugnot_extracted < REQUIRED_UGNOT )); then
   echo "saldo abaixo do mínimo conservador de ${REQUIRED_UGNOT} ugnot; deploy cancelado" >&2
   exit 1
 fi
@@ -215,6 +235,38 @@ read_gas_price "consulta de gas-price antes do broadcast" || { echo "deploy canc
 fresh_gas_fee="$(gas_fee_for_live_price)"
 if (( fresh_gas_fee != gas_fee )); then
   echo "preço de gas Onyx mudou ou excede o teto de segurança; deploy cancelado" >&2
+  exit 1
+fi
+
+# The confirmation authorizes the values seen before it, so every value that
+# affects the fee or the deposit is re-read after confirmation and staging.
+# Any change, invalid answer or failed query cancels the deploy: broadcasting
+# with a stale cap, fee or package path would spend gas on a doomed addpkg.
+fresh_deposit_result="$(query_required params/vm:p:default_deposit "consulta de storage-deposit antes do broadcast")" || exit 1
+fresh_deposit="$(parse_deposit_result "$fresh_deposit_result" "consulta de storage-deposit antes do broadcast")" || exit 1
+if (( fresh_deposit != max_deposit )); then
+  echo "storage-deposit Onyx mudou desde a confirmação (${max_deposit} -> ${fresh_deposit} ugnot); deploy cancelado" >&2
+  exit 1
+fi
+fresh_required=$((fresh_gas_fee + fresh_deposit))
+
+# Recompute the required balance from the fresh fee and deposit, then compare
+# it against a fresh live balance instead of the pre-confirmation snapshot.
+fresh_balance_result="$(query_required "bank/balances/$address" "consulta de saldo antes do broadcast")" || exit 1
+fresh_balance="$(parse_balance_result "$fresh_balance_result" "consulta de saldo antes do broadcast")" || exit 1
+if (( fresh_balance < fresh_required )); then
+  echo "saldo abaixo do mínimo conservador de ${fresh_required} ugnot; deploy cancelado" >&2
+  exit 1
+fi
+
+# ONLY 'absent' is allowed; another deployment may have taken the exact path
+# between the preflight and the broadcast, so the status is queried again.
+if ! fresh_status="$(query_package_status)"; then
+  echo "consulta de status do pacote falhou; deploy cancelado" >&2
+  exit 1
+fi
+if [[ "$fresh_status" != "absent" ]]; then
+  echo "package path status is '$fresh_status'; refusing addpkg" >&2
   exit 1
 fi
 
