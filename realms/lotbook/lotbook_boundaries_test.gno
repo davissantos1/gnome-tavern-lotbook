@@ -115,6 +115,13 @@ func TestCommitGuards(cur realm, t *testing.T) {
 	}
 	CommitSealedBid(cross(cur), id, "09af"+strings.Repeat("0", 60))
 
+	depositWithForeignDenom := chain.NewCoins(chain.NewCoin(ugnot, 20), chain.NewCoin("foo", 1))
+	testing.SetRealm(testing.NewUserRealm(bidder2))
+	testing.SetOriginSend(depositWithForeignDenom)
+	uassert.AbortsWithMessage(t, cur, "must send exact deposit", func() {
+		CommitSealedBid(cross(cur), id, SealedBidCommitment(id, bidder2, 10, "s"))
+	})
+
 	testing.SetRealm(testing.NewUserRealm(bidder2))
 	sendAs(bidder2, 20)
 	lots[id].Status = statusSettled

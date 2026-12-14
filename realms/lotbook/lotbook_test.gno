@@ -655,8 +655,12 @@ func TestSealedBidCommitRevealSlashAndSettle(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(seller))
 	uassert.AbortsWithMessage(t, cur, "reveal phase still open", func() { SettleSealedLot(cross(cur), id) })
 	lots[id].RevealEndsAt = time.Now().Unix() - 1
-	if page := Render(strconv.Itoa(id)); !strings.Contains(page, "## Seller summary") || !strings.Contains(page, "- Commitments: 3") || !strings.Contains(page, "- Revealed bids: 2") || !strings.Contains(page, "- Forfeited deposits: 1") {
+	page := Render(strconv.Itoa(id))
+	if !strings.Contains(page, "## Seller summary") || !strings.Contains(page, "- Commitments: 3") || !strings.Contains(page, "- Revealed bids: 2") || !strings.Contains(page, "- Forfeited deposits: 1") {
 		t.Fatalf("seller summary should count reveals and forfeits after the deadline:\n%s", page)
+	}
+	if strings.Index(page, "- Highest bid:") < 0 || strings.Index(page, "## Seller summary") < strings.Index(page, "- Highest bid:") {
+		t.Fatalf("highest bid must appear before the seller summary section:\n%s", page)
 	}
 	// Bidder 3 deliberately never reveals; that fixed deposit is slashed to seller.
 	SettleSealedLot(cross(cur), id)

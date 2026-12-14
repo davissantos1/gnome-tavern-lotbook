@@ -655,16 +655,6 @@ func renderLot(lot *Lot) string {
 		} else {
 			b.WriteString("\n- Phase: settlement")
 		}
-		if time.Now().Unix() >= lot.RevealEndsAt {
-			committedCount := len(sealedBids[lot.ID])
-			b.WriteString("\n\n## Seller summary")
-			b.WriteString("\n- Commitments: ")
-			b.WriteString(strconv.Itoa(committedCount))
-			b.WriteString("\n- Revealed bids: ")
-			b.WriteString(strconv.Itoa(lot.RevealedCount))
-			b.WriteString("\n- Forfeited deposits: ")
-			b.WriteString(strconv.Itoa(committedCount - lot.RevealedCount))
-		}
 	}
 	b.WriteString("\n- Highest bid: ")
 	if lot.AuctionType == auctionSealed {
@@ -685,6 +675,16 @@ func renderLot(lot *Lot) string {
 		b.WriteString("`")
 	} else {
 		b.WriteString("none yet")
+	}
+	if lot.AuctionType == auctionSealed && time.Now().Unix() >= lot.RevealEndsAt {
+		committedCount := len(sealedBids[lot.ID])
+		b.WriteString("\n\n## Seller summary")
+		b.WriteString("\n- Commitments: ")
+		b.WriteString(strconv.Itoa(committedCount))
+		b.WriteString("\n- Revealed bids: ")
+		b.WriteString(strconv.Itoa(lot.RevealedCount))
+		b.WriteString("\n- Forfeited deposits: ")
+		b.WriteString(strconv.Itoa(committedCount - lot.RevealedCount))
 	}
 	if lot.AuctionType == auctionEnglish {
 		bids := bidHistory[lot.ID]
