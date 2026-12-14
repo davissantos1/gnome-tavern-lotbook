@@ -2,6 +2,26 @@
 
 Last reviewed: 2026-12-14
 
+## `make smoke` fails on the current tree — 2026-12-14 14:05 BRT
+
+The local end-to-end check of the deploy path was re-run on this tree and it fails;
+this is the first execution recorded after the Round 36 budget change to
+`scripts/smoke_local.py`. Command: `make smoke` (2026-12-14) → exit 1 at the first
+`addpkg`, with `Error: unknown address error / account
+g1celqc6hzmw35w08raeqypsxr7xj884dm2w7kfn does not exist` and `HEIGHT: 0`, `GAS USED: 0`.
+
+The premine flag itself is not the cause: `gnodev local -add-account
+g1f3njt59jjjlc56660pmkw8ty5awndcqg6xgsas=10000000000ugnot` on a throwaway home
+answered `gnokey query bank/balances/...` with `data: "9994454200ugnot"` on
+2026-12-14, so the `<bech32>=<amount>ugnot` form creates the account on the
+installed node. The failure is therefore in how the script wires the generated
+keyring to the premine list, or in the toolchain it resolves: `scripts/smoke_local.py`
+puts `~/.gno/bin` first, and `gno version` there reports `v1.8.0`, while the
+project pins v1.8.1. Not diagnosed further yet and nothing was changed; the
+consequence is that no local end-to-end evidence of the deploy path exists for
+this candidate. The Onyx deploy itself remains blocked by the recorded 44,000
+ugnot deficit.
+
 ## Round 36 packet still describes the current executable tree — 2026-12-14 13:40 BRT
 
 `git diff --stat 356de68..HEAD` lists only three documentation files, and
