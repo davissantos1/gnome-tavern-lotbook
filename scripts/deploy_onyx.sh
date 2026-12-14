@@ -14,12 +14,15 @@ readonly KEY_NAME="lotbook-onyx"
 readonly ADDR_FILE="secrets/address"
 readonly PASS_FILE="secrets/keypass"
 readonly SRC_DIR="$(pwd)/realms/lotbook"
-# Measured on a local gnodev 1.8.0 node (scripts/smoke_local.py): addpkg uses ~28.5M gas and
-# ~2.7M ugnot of storage deposit. Onyx gas price on 2026-12-10: 1ugnot per 1000 gas.
-readonly GAS_FEE_UGNOT=50000
+# Gas and deposit come from the live Onyx RPC at run time, never from a local
+# measurement. The local gnodev 1.8.0 run (scripts/smoke_local.py) needed
+# ~28.5M gas and ~2.7M ugnot of storage, so GAS_WANTED keeps that margin; the
+# fee and the deposit cap are recomputed from Onyx and bounded by the ceilings
+# below. A live value outside the bounds cancels the deploy instead of
+# broadcasting with a local-derived guess.
 readonly GAS_WANTED=40000000
-readonly MAX_DEPOSIT_UGNOT=4000000
-readonly REQUIRED_UGNOT=$((GAS_FEE_UGNOT + MAX_DEPOSIT_UGNOT))
+readonly MAX_GAS_FEE=1000000
+readonly MAX_DEPOSIT=1000000000000000
 
 for file in "$ADDR_FILE" "$PASS_FILE"; do
   if [[ ! -f "$file" ]]; then
@@ -89,6 +92,71 @@ query_package_status() {
   python3 scripts/parse_package_status.py "$RPC" "$pkgpath"
 }
 
+normalize_uint() {
+  local value="$1"
+  [[ "$value" =~ ^[0-9]{1,16}$ ]] || return 1
+  printf '%s' "$((10#$value))"
+}
+
+parse_ugnot() {
+  local result="$1"
+  local pattern='(^|[[:space:]",])[0-9]+ugnot($|[[:space:]",])'
+  if [[ "$result" =~ $pattern ]]; then
+    normalize_uint "${BASH_REMATCH[0]//[^0-9]/}"
+  fi
+}
+
+# Read the live Onyx gas price unit and amount. Both fields must be present,
+# numeric and inside the bounds; otherwise the caller cancels the deploy.
+read_gas_price() {
+  local label="$1"
+  local result
+  result="$(query_required auth/gasprice "$label")" || exit 1
+  if [[ ! "$result" =~ \"gas\"[[:space:]]*:[[:space:]]*\"?([0-9]+)\"? ]]; then
+    echo "$label: could not parse live gas-price unit" >&2
+    return 1
+  fi
+  LIVE_GAS_UNITS="$(normalize_uint "${BASH_REMATCH[1]}")" || {
+    echo "$label: invalid live gas-price unit" >&2
+    return 1
+  }
+  if [[ ! "$result" =~ \"price\"[[:space:]]*:[[:space:]]*\"([0-9]+)ugnot\" ]]; then
+    echo "$label: could not parse live gas price" >&2
+    return 1
+  fi
+  LIVE_GAS_PRICE="$(normalize_uint "${BASH_REMATCH[1]}")" || {
+    echo "$label: invalid live gas price" >&2
+    return 1
+  }
+  if (( LIVE_GAS_UNITS <= 0 || LIVE_GAS_UNITS > 1000000 || LIVE_GAS_PRICE <= 0 || LIVE_GAS_PRICE > 1000000 )); then
+    echo "$label: live gas price is outside the allowed bounds" >&2
+    return 1
+  fi
+  return 0
+}
+
+# 10% margin above the live rate, so a small upward move between the query and
+# the transaction does not underpay the fee.
+gas_fee_for_live_price() {
+  printf '%s' "$(( (GAS_WANTED * LIVE_GAS_PRICE * 110 + LIVE_GAS_UNITS * 100 - 1) / (LIVE_GAS_UNITS * 100) ))"
+}
+
+echo "Consultando o preço de gas e o depósito padrão na Onyx..."
+read_gas_price "consulta de gas-price" || { echo "deploy cancelado" >&2; exit 1; }
+gas_fee="$(gas_fee_for_live_price)"
+if (( gas_fee <= 0 || gas_fee > MAX_GAS_FEE )); then
+  echo "taxa de gas calculada excede o teto de segurança de ${MAX_GAS_FEE} ugnot; deploy cancelado" >&2
+  exit 1
+fi
+deposit_result="$(query_required params/vm:p:default_deposit "consulta de storage-deposit")" || exit 1
+max_deposit="$(parse_ugnot "$deposit_result")" || max_deposit=""
+if [[ ! "$max_deposit" =~ ^[0-9]+$ ]] || (( max_deposit <= 0 || max_deposit > MAX_DEPOSIT )); then
+  echo "consulta de storage-deposit: depósito padrão inválido; deploy cancelado" >&2
+  exit 1
+fi
+REQUIRED_UGNOT=$((gas_fee + max_deposit))
+echo "Gas Onyx: ${GAS_WANTED} gas a ${LIVE_GAS_PRICE}ugnot/${LIVE_GAS_UNITS} gas = ${gas_fee}ugnot; depósito máximo ${max_deposit}ugnot."
+
 echo "Consultando o saldo público de $address na Onyx..."
 balance_result="$(query_required "bank/balances/$address" "consulta de saldo")" || exit 1
 if [[ "$balance_result" == *'data: ""'* ]]; then
@@ -140,14 +208,24 @@ module = "$pkgpath"
 gno = "0.9"
 EOF
 
+# Recheck the live gas price right before broadcast: a price that moved since
+# the first query makes the computed fee stale, so the deploy is cancelled
+# instead of broadcasting an underpaid transaction.
+read_gas_price "consulta de gas-price antes do broadcast" || { echo "deploy cancelado" >&2; exit 1; }
+fresh_gas_fee="$(gas_fee_for_live_price)"
+if (( fresh_gas_fee != gas_fee )); then
+  echo "preço de gas Onyx mudou ou excede o teto de segurança; deploy cancelado" >&2
+  exit 1
+fi
+
 echo "Transmitindo uma transação addpkg para $pkgpath..."
 gnokey maketx addpkg \
   -broadcast=true \
   -pkgpath "$pkgpath" \
   -pkgdir "$stage_dir" \
-  -gas-fee "${GAS_FEE_UGNOT}ugnot" \
+  -gas-fee "${gas_fee}ugnot" \
   -gas-wanted "$GAS_WANTED" \
-  -max-deposit "${MAX_DEPOSIT_UGNOT}ugnot" \
+  -max-deposit "${max_deposit}ugnot" \
   -chainid "$CHAIN_ID" \
   -remote "$RPC" \
   -home "$KEY_HOME" \

@@ -26,5 +26,13 @@ class SmokeHelperTests(unittest.TestCase):
         self.assertGreaterEqual(wait_sec, extension_sec + 30)
 
     def test_deploy_limits_are_read_from_the_deploy_script(self):
-        for name in ("GAS_FEE_UGNOT", "GAS_WANTED", "MAX_DEPOSIT_UGNOT"):
-            self.assertGreater(int(smoke.deploy_limit(name)), 0)
+        self.assertGreater(int(smoke.deploy_limit("GAS_WANTED")), 0)
+
+    def test_local_smoke_keeps_its_own_budget(self):
+        # The deploy script now asks the live Onyx RPC for the gas fee and the
+        # deposit cap, so the local gnodev smoke must not read those from it.
+        self.assertGreater(smoke.LOCAL_SMOKE_GAS_FEE, 0)
+        self.assertGreater(smoke.LOCAL_SMOKE_MAX_DEPOSIT, 0)
+        deploy = (SCRIPT.parent / "deploy_onyx.sh").read_text(encoding="utf-8")
+        self.assertNotIn("GAS_FEE_UGNOT", deploy)
+        self.assertNotIn("MAX_DEPOSIT_UGNOT", deploy)

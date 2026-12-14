@@ -140,13 +140,26 @@ class ShellScriptTests(unittest.TestCase):
         self.assertIn(VALID_ADDR, lines[0])
 
     # -- deploy_onyx.sh --------------------------------------------------
-    def prepare_deploy(self, balance_output='height: 0\ndata: "5000000ugnot"', balance_rc=0):
+    def prepare_deploy(
+        self,
+        balance_output='height: 0\ndata: "5000000ugnot"',
+        balance_rc=0,
+        gas_price_output='height: 0\ndata: {"gas":"1000","price":"1ugnot"}',
+        deposit_output='height: 0\ndata: "4000000ugnot"',
+    ):
         self.write_secret("address", VALID_ADDR + "\n")
         self.write_secret("keypass", "fake-pass\n")
         (self.root / "secrets" / "gnokey").mkdir(exist_ok=True)
+        gas_price_arg = shlex.quote(gas_price_output + "\n")
+        deposit_arg = shlex.quote(deposit_output + "\n")
         self.stub(
             "gnokey",
+            'printf "gnokey" >> "$STUB_LOG"; { for a in "$@"; do printf " %s" "$a"; done; printf "\\n"; } >> "$STUB_LOG"\n'
             'if [[ "$1" == "query" ]]; then\n'
+            '  case "$2" in\n'
+            f'    auth/gasprice) printf \'%s\' {gas_price_arg}; exit 0 ;;\n'
+            f'    params/vm:p:default_deposit) printf \'%s\' {deposit_arg}; exit 0 ;;\n'
+            '  esac\n'
             f"  printf '%s\\n' '{balance_output}'\n"
             f"  exit {balance_rc}\n"
             "fi\n",
@@ -253,7 +266,12 @@ class ShellScriptTests(unittest.TestCase):
         self.stub(
             "gnokey",
             '{ printf "gnokey"; for a in "$@"; do printf " %s" "$a"; done; printf "\\n"; } >> "$STUB_LOG"\n'
-            'if [[ "$1" == "query" ]]; then printf \'%s\\n\' "height: 0"; printf \'%s\\n\' \'data: "5000000ugnot"\'; exit 0; fi\n'
+            'if [[ "$1" == "query" ]]; then\n'
+            '  case "$2" in\n'
+            '    auth/gasprice) printf \'%s\\n\' "height: 0"; printf \'%s\\n\' \'data: {"gas":"1000","price":"1ugnot"}\'; exit 0 ;;\n'
+            '    params/vm:p:default_deposit) printf \'%s\\n\' "height: 0"; printf \'%s\\n\' \'data: "4000000ugnot"\'; exit 0 ;;\n'
+            '  esac\n'
+            '  printf \'%s\\n\' "height: 0"; printf \'%s\\n\' \'data: "5000000ugnot"\'; exit 0; fi\n'
             'if [[ "$1" == "maketx" ]]; then\n'
             '  cat >> "$STUB_STDIN"\n'
             '  pkgdir=""\n'
@@ -274,7 +292,7 @@ class ShellScriptTests(unittest.TestCase):
         for expected in (
             "-broadcast=true",
             f"-pkgpath gno.land/r/{VALID_ADDR}/lotbook",
-            "-gas-fee 50000ugnot",
+            "-gas-fee 44000ugnot",
             "-gas-wanted 40000000",
             "-max-deposit 4000000ugnot",
             "-chainid onyx-1",
@@ -300,6 +318,87 @@ class ShellScriptTests(unittest.TestCase):
         text = (REPO_ROOT / "scripts" / "deploy_onyx.sh").read_text(encoding="utf-8")
         self.assertIn("https://onyx.testnets.gno.land/r/", text)
         self.assertNotIn("latest.testnets.gno.land", text)
+
+    # -- deploy_onyx.sh live gas/deposit limits (Muse Round 33 finding 4) --
+    def _onyx_broadcast_lines(self):
+        return [ln for ln in self.log_lines() if ln.startswith("gnokey maketx addpkg")]
+
+    def test_deploy_onyx_queries_live_gas_price_and_deposit(self):
+        self.prepare_deploy()
+        r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        queries = [ln for ln in self.log_lines() if ln.startswith("gnokey query")]
+        self.assertTrue(any("auth/gasprice" in ln for ln in queries), queries)
+        self.assertTrue(any("params/vm:p:default_deposit" in ln for ln in queries), queries)
+
+    def test_deploy_onyx_uses_live_deposit_cap_instead_of_local_constant(self):
+        self.prepare_deploy(deposit_output='height: 0\ndata: "2700000ugnot"')
+        r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("-max-deposit 2700000ugnot", self._onyx_broadcast_lines()[0])
+
+    def test_deploy_onyx_rejects_invalid_live_gas_price(self):
+        for output in (
+            'height: 0\ndata: "1ugnot"',
+            'height: 0\ndata: {"price":"1ugnot"}',
+            'height: 0\ndata: {"gas":"0","price":"1ugnot"}',
+            'height: 0\ndata: {"gas":"1000","price":"0ugnot"}',
+            'height: 0\ndata: {"gas":"1000","price":"99999999999999999999ugnot"}',
+        ):
+            with self.subTest(output=output):
+                self.stub_log.write_text("", encoding="utf-8")
+                self.prepare_deploy(gas_price_output=output)
+                r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("gas-price", r.stderr)
+                self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_rejects_invalid_live_deposit(self):
+        for output in (
+            'height: 0\ndata: ""',
+            'height: 0\ndata: "0ugnot"',
+            'height: 0\ndata: "2000000AGNOT"',
+            'height: 0\ndata: "99999999999999999999ugnot"',
+        ):
+            with self.subTest(output=output):
+                self.stub_log.write_text("", encoding="utf-8")
+                self.prepare_deploy(deposit_output=output)
+                r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("storage-deposit", r.stderr)
+                self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_rejects_live_gas_fee_above_ceiling(self):
+        # 40M gas at 1000 ugnot per gas unit would cost ~44,000,000 ugnot of fees.
+        self.prepare_deploy(gas_price_output='height: 0\ndata: {"gas":"1","price":"1000ugnot"}')
+        r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("teto de segurança", r.stderr)
+        self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_refuses_gas_price_that_changed_before_broadcast(self):
+        self.prepare_deploy()
+        counter = shlex.quote(f"{self.stub_log}.gas-price-count")
+        gas_first = shlex.quote('height: 0\ndata: {"gas":"1000","price":"1ugnot"}\n')
+        gas_second = shlex.quote('height: 0\ndata: {"gas":"1000","price":"2ugnot"}\n')
+        deposit = shlex.quote('height: 0\ndata: "4000000ugnot"\n')
+        self.stub(
+            "gnokey",
+            'printf "gnokey" >> "$STUB_LOG"; { for a in "$@"; do printf " %s" "$a"; done; printf "\\n"; } >> "$STUB_LOG"\n'
+            'if [[ "$1" == "query" ]]; then\n'
+            '  case "$2" in\n'
+            f'    auth/gasprice) count_file={counter}; count=0; [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"; count=$((count + 1)); printf "%s" "$count" > "$count_file"\n'
+            f'      if (( count > 1 )); then printf \'%s\' {gas_second}; exit 0; fi\n'
+            f'      printf \'%s\' {gas_first}; exit 0 ;;\n'
+            f'    params/vm:p:default_deposit) printf \'%s\' {deposit}; exit 0 ;;\n'
+            '  esac\n'
+            '  printf \'%s\\n\' "height: 0"; printf \'%s\\n\' \'data: "5000000ugnot"\'; exit 0\n'
+            'fi\n',
+        )
+        r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("preço de gas", r.stderr)
+        self.assertEqual(self._onyx_broadcast_lines(), [])
 
     def test_setup_gno_ci_reuses_exact_pinned_install_without_network_or_deletion(self):
         install_root = self.root / "gno-install"

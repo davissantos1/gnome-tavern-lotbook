@@ -2,6 +2,37 @@
 
 Last reviewed: 2026-12-13
 
+## Muse Round 33 finding 4 closed — live Onyx gas/deposit limits — 2026-12-13 23:59 BRT
+
+`scripts/deploy_onyx.sh` no longer broadcasts with the local gnodev-derived fee and
+deposit. It queries `auth/gasprice` and `params/vm:p:default_deposit` from the Onyx
+RPC, rejects a malformed, duplicated, zero, oversized or out-of-bounds answer,
+recomputes the fee from the live rate with a 10% margin under a 1,000,000 ugnot
+ceiling, caps the deposit at the live `default_deposit` value, and derives the
+minimum balance from those two live numbers. The script re-queries the gas price
+after the confirmation phrase and immediately before `maketx`; a changed value
+cancels the deploy. `scripts/smoke_local.py` now keeps its own local smoke budget,
+because a local gnodev run cannot reuse live Onyx limits.
+
+TDD: the six new Onyx regressions and the updated `prepare_deploy` stub failed
+against the old script (broadcast happened with invalid/out-of-bounds values and
+with a changed pre-broadcast price) and pass after the change.
+`tests/test_smoke_local.py` guards the split between the local smoke budget and the
+deploy script.
+
+Verification on this tree (2026-12-13 23:57 BRT): `make test` exited 0 with Python
+`Ran 270 tests ... OK` and the Gno suite `ok .` (70 test functions); `make lint`
+exited 0; `make security` exited 0 (Gitleaks 54 commits, no leaks; Semgrep no
+findings); `git diff --check` clean; `python3 scripts/gate_check.py --full` reports
+1 failure and 0 warnings, the remaining failure being REV-08, which needs
+deployment evidence.
+
+Limits: Onyx support for `auth/gasprice` and `params/vm:p:default_deposit` is
+**unverified live** — the script fails closed if either query is refused, so a
+missing endpoint blocks deployment instead of broadcasting a guess. No network
+query, deployment, broadcast, publication or submission occurred in this step, and
+no Claude verdict exists for this candidate.
+
 ## SEC-06 Fix Verification — 2026-12-13 (this session)
 
 The test isolation issue in `test_parse_package_status.py` has been resolved by assigning each test class a unique `PARSE_PKG_META_COUNTER_FILE` path. The fix is local to the test file and does not affect production code.

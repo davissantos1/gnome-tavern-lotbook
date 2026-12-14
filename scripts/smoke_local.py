@@ -49,6 +49,14 @@ def package_address(pkg):
     return bech32_address(hashlib.sha256(f"pkgPath:{pkg}".encode()).digest()[:20])
 
 
+# Local smoke budget. The Onyx deploy script derives its gas fee and deposit
+# cap from the live Onyx RPC, so this local gnodev smoke cannot reuse them:
+# these values replay the 2026-12-10 local measurement (about 28.5M gas and
+# 2.7M ugnot of storage) with the same 1ugnot/1000 gas rate and a 10% margin.
+LOCAL_SMOKE_GAS_FEE = 50000
+LOCAL_SMOKE_MAX_DEPOSIT = 4000000
+
+
 def deploy_limit(name):
     text = (ROOT / "scripts" / "deploy_onyx.sh").read_text(encoding="utf-8")
     return re.search(rf"^readonly {name}=(\d+)$", text, re.M).group(1)
@@ -150,7 +158,7 @@ def wait_for_node():
 def run(chain, pkg):
     gas = chain.broadcast(
         "seller", "addpkg", "-pkgpath", pkg, "-pkgdir", str(Path(chain.home) / "pkg"),
-        fee=deploy_limit("GAS_FEE_UGNOT"), gas=deploy_limit("GAS_WANTED"), deposit=deploy_limit("MAX_DEPOSIT_UGNOT"))
+        fee=LOCAL_SMOKE_GAS_FEE, gas=deploy_limit("GAS_WANTED"), deposit=LOCAL_SMOKE_MAX_DEPOSIT)
     print(f"ok   addpkg within the deploy script limits (gas used {gas})")
 
     pending = lambda name: chain.number(f'{pkg}.PendingOf("{chain.address[name]}")')
