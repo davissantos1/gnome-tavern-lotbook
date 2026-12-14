@@ -2,25 +2,28 @@
 
 Last reviewed: 2026-12-14
 
-## `make smoke` fails on the current tree — 2026-12-14 14:05 BRT
+## `make smoke` re-run clean: PASSED; a stale node makes it fail confusingly — 2026-12-14 14:20 BRT
 
-The local end-to-end check of the deploy path was re-run on this tree and it fails;
-this is the first execution recorded after the Round 36 budget change to
-`scripts/smoke_local.py`. Command: `make smoke` (2026-12-14) → exit 1 at the first
-`addpkg`, with `Error: unknown address error / account
-g1celqc6hzmw35w08raeqypsxr7xj884dm2w7kfn does not exist` and `HEIGHT: 0`, `GAS USED: 0`.
+First execution of the local end-to-end check recorded after the Round 36 budget
+change. `make smoke` (2026-12-14, clean machine state) → exit 0, `SMOKE PASSED`,
+11 checks: `addpkg within the deploy script limits (gas used 32209276)`, sealed
+deposits escrowed, catalog link and lot page reachable, displaced sealed leader
+refunded, sealed winner change, both withdraws, English lot settled, and
+`realm holds nothing after all payouts`. Therefore the deploy-path budget logic
+changed in Round 36 is verified end-to-end on a throwaway local node.
 
-The premine flag itself is not the cause: `gnodev local -add-account
-g1f3njt59jjjlc56660pmkw8ty5awndcqg6xgsas=10000000000ugnot` on a throwaway home
-answered `gnokey query bank/balances/...` with `data: "9994454200ugnot"` on
-2026-12-14, so the `<bech32>=<amount>ugnot` form creates the account on the
-installed node. The failure is therefore in how the script wires the generated
-keyring to the premine list, or in the toolchain it resolves: `scripts/smoke_local.py`
-puts `~/.gno/bin` first, and `gno version` there reports `v1.8.0`, while the
-project pins v1.8.1. Not diagnosed further yet and nothing was changed; the
-consequence is that no local end-to-end evidence of the deploy path exists for
-this candidate. The Onyx deploy itself remains blocked by the recorded 44,000
-ugnot deficit.
+A previous attempt in the same session failed at the first `addpkg` with
+`account g1celq… does not exist` (`HEIGHT: 0`, `GAS USED: 0`). That failure was
+self-inflicted, not a project defect: an earlier `make smoke` process was still
+holding ports 26657/8888, the new node could not bind, and the new `gnokey` client
+talked to the old node, whose genesis funded different keys. Confirmed by
+`pgrep -af "gnodev|smoke_local"` showing the stale `gnodev local -no-watch …`
+process, then killing it and re-running to the passing result above.
+
+Real (small) usability defect found: `scripts/smoke_local.py` does not fail fast
+when 26657/8888 are already bound, so a stale or concurrent run reports a
+misleading `account does not exist` instead of a port conflict. Not fixed yet;
+recorded here so the next change adds a port pre-check with a clear message.
 
 ## Round 36 packet still describes the current executable tree — 2026-12-14 13:40 BRT
 
