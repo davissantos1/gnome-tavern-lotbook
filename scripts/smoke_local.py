@@ -20,8 +20,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RPC = "127.0.0.1:26657"
 FUNDS = 10_000_000_000
-ENV = dict(os.environ, PATH=f"{Path.home()}/.gno/bin:{os.environ['PATH']}",
-           GNOROOT=os.environ.get("GNOROOT", f"{Path.home()}/.gno/src"))
+
+
+def tool_environment(source=None):
+    env = dict(os.environ if source is None else source)
+    tool_root = Path(env.get("GNO_INSTALL_ROOT") or (Path.home() / ".gno"))
+    env["PATH"] = f"{tool_root / 'bin'}:{env['PATH']}"
+    env.setdefault("GNOROOT", str(tool_root / "src"))
+    return env
+
+
+ENV = tool_environment()
 
 
 def bech32_address(payload):

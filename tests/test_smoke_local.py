@@ -57,6 +57,21 @@ class SmokeHelperTests(unittest.TestCase):
     def test_deploy_limits_are_read_from_the_deploy_script(self):
         self.assertGreater(int(smoke.deploy_limit("GAS_WANTED")), 0)
 
+    def test_tool_environment_uses_configured_gno_install_root(self):
+        env = smoke.tool_environment({"GNO_INSTALL_ROOT": "/tmp/gno-toolchain", "PATH": "/usr/bin"})
+
+        self.assertEqual(env["PATH"], "/tmp/gno-toolchain/bin:/usr/bin")
+        self.assertEqual(env["GNOROOT"], "/tmp/gno-toolchain/src")
+
+    def test_tool_environment_preserves_explicit_gnoroot(self):
+        env = smoke.tool_environment({
+            "GNO_INSTALL_ROOT": "/tmp/gno-toolchain",
+            "GNOROOT": "/custom/gnoroot",
+            "PATH": "/usr/bin",
+        })
+
+        self.assertEqual(env["GNOROOT"], "/custom/gnoroot")
+
     def test_local_smoke_keeps_its_own_budget(self):
         # The deploy script now asks the live Onyx RPC for the gas fee and the
         # deposit cap, so the local gnodev smoke must not read those from it.
