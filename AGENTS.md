@@ -22,11 +22,13 @@ reads `AGENTS.md` automatically.
 
 - **Test.** Run the test suite for any change that touches behavior. No task is
   "done" until tests pass. Add tests for new behavior and regression tests for fixes.
-- **Keep CI/CD working.** Every project has `ci.yml` + `cd.yml`. Changes that affect
-  build, test, or deploy must keep the pipeline green; update the workflows and
-  `make` targets alongside the code, never let them drift. Workflows run on
-  `[self-hosted, linux]` (see `scripts/setup-runner.sh`) — a red run may just mean
-  no runner is registered for this repo yet, not a code problem.
+- **Keep CI/CD working.** Every project has CI. Add `cd.yml` only when deployment
+  can run safely without an owner-held wallet or irreversible human signature. For
+  blockchain deployments, keep signing manual and owner-gated through the documented
+  release scripts; never place the wallet key in CI. Changes that affect build,
+  test, or deploy must keep the pipeline green and update workflows and `make`
+  targets alongside the code. This repository uses hosted `ubuntu-latest` runners
+  to reduce the exposure of running public pull-request code on a self-hosted host.
 - **Commit often.** Small, logical, reversible commits with clear messages. Don't
   batch unrelated changes. Commit when asked, and at natural checkpoints.
 - **Keep it modular.** Clear module boundaries, explicit interfaces, low coupling.
