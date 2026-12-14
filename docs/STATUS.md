@@ -2,7 +2,7 @@
 
 Last reviewed: 2026-12-14
 
-## `make smoke` re-run clean: PASSED; a stale node makes it fail confusingly — 2026-12-14 14:20 BRT
+## `make smoke` re-run clean; stale-node failure now reports its port — 2026-12-14 15:05 BRT
 
 First execution of the local end-to-end check recorded after the Round 36 budget
 change. `make smoke` (2026-12-14, clean machine state) → exit 0, `SMOKE PASSED`,
@@ -20,10 +20,13 @@ talked to the old node, whose genesis funded different keys. Confirmed by
 `pgrep -af "gnodev|smoke_local"` showing the stale `gnodev local -no-watch …`
 process, then killing it and re-running to the passing result above.
 
-Real (small) usability defect found: `scripts/smoke_local.py` does not fail fast
-when 26657/8888 are already bound, so a stale or concurrent run reports a
-misleading `account does not exist` instead of a port conflict. Not fixed yet;
-recorded here so the next change adds a port pre-check with a clear message.
+Fixed the usability defect: `scripts/smoke_local.py` now checks ports 26657 and
+8888 before starting a node, and exits with the occupied port in its message.
+Regression coverage verifies both probes and the busy-port message.
+`python3 -m unittest discover -s tests -p 'test_smoke_local.py'` passed 7 tests;
+`make test` passed 272 Python tests and the Gno suite; `make lint` passed.
+`gate_check.py --full` still reports one failure: the pre-existing REV-08 review
+finding. No deployment, transaction, publication, or submission occurred.
 
 ## Round 36 packet still describes the current executable tree — 2026-12-14 13:40 BRT
 

@@ -1,5 +1,7 @@
 import importlib.util
+import errno
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "smoke_local.py"
@@ -9,6 +11,33 @@ spec.loader.exec_module(smoke)
 
 
 class SmokeHelperTests(unittest.TestCase):
+    def test_port_check_probes_both_smoke_ports(self):
+        binds = []
+
+        class ProbeSocket:
+            def bind(self, address):
+                binds.append(address)
+
+            def close(self):
+                pass
+
+        with patch.object(smoke.socket, "socket", return_value=ProbeSocket()):
+            smoke.check_ports_available()
+
+        self.assertEqual(binds, [("127.0.0.1", 26657), ("127.0.0.1", 8888)])
+
+    def test_port_check_names_the_busy_port(self):
+        class BusySocket:
+            def bind(self, _address):
+                raise OSError(errno.EADDRINUSE, "Address already in use")
+
+            def close(self):
+                pass
+
+        with patch.object(smoke.socket, "socket", return_value=BusySocket()):
+            with self.assertRaisesRegex(SystemExit, "port 26657 is already in use"):
+                smoke.check_ports_available()
+
     def test_package_address_matches_the_chain(self):
         # Printed by chain.PackageAddress under gno 1.8.0.
         self.assertEqual(smoke.package_address("gno.land/r/dev/lotbook"), "g1xf28gl0sdk269gkj2myw2tepsnf9u9jzwkyq89")

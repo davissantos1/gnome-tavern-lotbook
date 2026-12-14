@@ -11,6 +11,7 @@ import re
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import tempfile
 import time
@@ -155,6 +156,20 @@ def wait_for_node():
     raise SystemExit("local node did not start")
 
 
+def check_ports_available():
+    """Fail before startup if a stale process already owns either local port."""
+    for port in (26657, 8888):
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError as exc:
+            raise SystemExit(
+                f"port {port} is already in use; stop the stale smoke process and retry"
+            ) from exc
+        finally:
+            probe.close()
+
+
 def run(chain, pkg):
     gas = chain.broadcast(
         "seller", "addpkg", "-pkgpath", pkg, "-pkgdir", str(Path(chain.home) / "pkg"),
@@ -213,6 +228,7 @@ def run(chain, pkg):
 
 
 def main():
+    check_ports_available()
     with tempfile.TemporaryDirectory(prefix="lotbook-smoke-") as home:
         chain = Chain(home)
         for name in ("seller", "alice", "bob"):
