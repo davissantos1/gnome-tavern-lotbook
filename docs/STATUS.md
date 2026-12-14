@@ -2,6 +2,39 @@
 
 Last reviewed: 2026-12-14
 
+## Round 42 deploy-gate hardening — 2026-12-14 18:45 BRT
+
+Agy Round 41 found four deploy-path blockers: Onyx storage-price parsing accepted
+malformed envelopes; Onyx asked the owner to confirm before seeing the exact-cap
+simulation; simulation validation did not bind `GAS WANTED` to the configured cap
+or bound `GAS USED`; and a same-name duplicate test silently shadowed coverage.
+
+The current worktree now requires the exact two-line `height`/`data` storage-price
+response on Onyx, simulates the exact estimated deposit before confirmation, and
+requires an isolated `OK!`, height zero, empty simulation hash, exact configured
+`GAS WANTED`, and positive `GAS USED` no greater than the wanted cap on both
+networks. The mainnet first simulation now rejects error output and requires exact
+success markers; the estimated-deposit simulation has equivalent gas/output
+checks. Duplicate test definitions were removed, and the surviving staged-byte
+regression checks the exact source plus manifest byte count.
+
+TDD evidence: targeted regressions were observed failing before their script fixes.
+`python3 -m unittest tests.test_shell_scripts` passed **99 tests** on 2026-12-14;
+`bash -n scripts/deploy_onyx.sh scripts/deploy_mainnet.sh` and `git diff --check`
+passed. The full N3 run `TMPDIR=/tmp SEMGREP_SEND_METRICS=off python3
+scripts/gate_check.py --full --run` passed `make test`, `make lint`, `make security`,
+and `make mutation`; the full gate still reports exactly one failure, the external
+release blocker REV-08. A fresh Agy Round 42 review of this exact candidate has
+been requested and is pending; cold Muse exact-candidate review and independent
+pre-release security audit also remain required. No wallet was accessed and no
+network deployment, broadcast, publication, or submission occurred.
+
+This code review does not close REV-08. Deployment remains blocked pending an
+owner-controlled, rotated credential and sufficient funding, plus the official
+contest's live Onyx/mainnet deployment and release artifacts. The remote is still
+private and the demo video is not published; Davi owns wallet signing and any
+public release or submission.
+
 ## Round 41 Onyx technical review passed — 2026-12-14 15:56 BRT
 
 Muse Round 40 returned FAIL on missing failure-path regressions and an oversized

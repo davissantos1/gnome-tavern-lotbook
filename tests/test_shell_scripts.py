@@ -375,7 +375,7 @@ class ShellScriptTests(unittest.TestCase):
         )
         r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("-max-deposit 19800ugnot", self._onyx_broadcast_lines()[0])
+        self.assertIn("-max-deposit 19800ugnot", self._onyx_broadcast_lines()[1])
 
     def test_deploy_onyx_rejects_invalid_live_gas_price(self):
         for output in (
@@ -657,12 +657,13 @@ class ShellScriptTests(unittest.TestCase):
             'height: 0\ndata: "100ugnot"\nextra: field',
         ):
             with self.subTest(output=output):
+                self.stub_log.write_text("", encoding="utf-8")
                 self.prepare_deploy_with_storage_price(storage_price_output=output)
                 result = self.run_script("deploy_onyx.sh")
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(self._onyx_broadcast_lines(), [])
 
-    def test_deploy_onyx_rejects_leading_zero_storage_price(self):
+    def test_deploy_onyx_normalizes_leading_zero_storage_price(self):
         self.prepare_deploy_with_storage_price(storage_price_output='height: 0\ndata: "010ugnot"')
         r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -732,13 +733,12 @@ class ShellScriptTests(unittest.TestCase):
 
     def test_deploy_onyx_simulates_before_owner_confirmation(self):
         self.prepare_deploy_with_storage_price()
-        result = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
-        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_script("deploy_onyx.sh", stdin="NO\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("confirmação não recebida", result.stderr)
         maketx = [line for line in self.log_lines() if line.startswith("gnokey maketx addpkg")]
-        self.assertEqual(len(maketx), 2)
+        self.assertEqual(len(maketx), 1)
         self.assertIn("-simulate only", maketx[0])
-        self.assertNotIn("-simulate only", maketx[1])
-        self.assertLess(result.stdout.index("Simulando addpkg"), result.stdout.index("Transmitindo"))
 
     def test_deploy_onyx_rejects_invalid_simulation_success_markers(self):
         for simulation in (
@@ -748,6 +748,7 @@ class ShellScriptTests(unittest.TestCase):
             'OK!\nGAS WANTED: 40000000\nGAS USED: 30000\nHEIGHT: 0\nTX HASH:\nLog: failed',
         ):
             with self.subTest(simulation=simulation):
+                self.stub_log.write_text("", encoding="utf-8")
                 self.prepare_deploy_with_storage_price(simulation_output=simulation)
                 result = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
                 self.assertNotEqual(result.returncode, 0)
@@ -772,6 +773,7 @@ class ShellScriptTests(unittest.TestCase):
         gas_price_response='height: 0\ndata: {"gas":"1000","price":"1ugnot"}\n',
         deposit_response='height: 0\ndata: "100000000ugnot"\n',
         storage_price_response='height: 0\ndata: "1ugnot"\n',
+        simulation_sequence=None,
     ):
         """Extended prepare_mainnet_deploy that also handles the storage_price query."""
         self.write_secret("address", VALID_ADDR + "\n")
@@ -821,7 +823,7 @@ class ShellScriptTests(unittest.TestCase):
             'elif [[ "$1" == "maketx" ]]; then\n'
             '  cat >> "$STUB_STDIN"\n'
             '  if [[ " $* " == *" -simulate only "* ]]; then\n'
-            '    printf \'%s\' ' + simulation_output + '\n'
+            '    if [[ -n \"${STUB_SIMULATION_SEQUENCE:-}\" ]]; then count_file=\"$STUB_LOG.sim-count\"; count=0; [[ ! -f \"$count_file\" ]] || count=\"$(cat \"$count_file\")\"; count=$((count + 1)); printf \"%s\" \"$count\" > \"$count_file\"; IFS=\"|\" read -r -a responses <<< \"$STUB_SIMULATION_SEQUENCE\"; index=$((count - 1)); (( index < ${#responses[@]} )) || index=$((${#responses[@]} - 1)); printf \"%b\" \"${responses[$index]}\"; else printf \'%s\' ' + simulation_output + '; fi\n'
             '  else if [[ "${BROADCAST_FAIL:-0}" == "1" ]]; then echo "broadcast RPC failure" >&2; exit 9; '
             'elif [[ "${BROADCAST_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$BROADCAST_RESPONSE"; '
             'else printf \'OK!\\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\\n\'; fi; fi\n'
@@ -887,6 +889,59 @@ class ShellScriptTests(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("could not parse storage_price", r.stderr)
 
+    def test_mainnet_deploy_storage_price_parser_accepts_trailing_whitespace(self):
+        response = 'height: 0  \ndata: "2ugnot"  \n'
+        self.prepare_mainnet_deploy_with_storage_price(
+            simulation_response="OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\nTX HASH:\n",
+            storage_price_response=response,
+        )
+        result = self.run_script("deploy_mainnet.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Live storage price: 2 ugnot/byte", result.stdout)
+
+    def test_mainnet_marker_present_zero_storage_fee_is_rejected(self):
+        simulation = (
+            "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\n"
+            "STORAGE FEE: 0ugnot\nTOTAL TX COST: 44000ugnot\nTX HASH:\n"
+        )
+        self.prepare_mainnet_deploy_with_storage_price(simulation_response=simulation)
+        result = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") and "-simulate only" not in line for line in self.log_lines()))
+
+    def test_mainnet_marker_present_storage_price_change_before_broadcast_is_rejected(self):
+        simulation = (
+            "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\n"
+            "STORAGE FEE: 2700000ugnot\nTOTAL TX COST: 2744000ugnot\nTX HASH:\n"
+        )
+        self.prepare_mainnet_deploy_with_storage_price(
+            simulation_response=simulation,
+            balance="100000000ugnot",
+        )
+        result = self.run_script(
+            "deploy_mainnet.sh", script_args=("--broadcast",),
+            stdin="DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            FRESH_STORAGE_PRICE_RESPONSE='height: 0\ndata: "2ugnot"\n',
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("mainnet storage price changed", result.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") and "-simulate only" not in line for line in self.log_lines()))
+
+    def test_mainnet_storage_marker_parser_rejects_noncanonical_values(self):
+        for marker_lines in (
+            "STORAGE FEE: 0ugnot\nTOTAL TX COST: 44000ugnot",
+            "STORAGE FEE: 2700000ugnotgarbage\nTOTAL TX COST: 2744000ugnot",
+            "INFO: STORAGE FEE: 2700000ugnot\nTOTAL TX COST: 2744000ugnot",
+            "STORAGE FEE: 2700000ugnot\nTOTAL TX COST: 2744000ugnot\nSTORAGE FEE: 1ugnot",
+        ):
+            with self.subTest(marker_lines=marker_lines):
+                self.stub_log.write_text("", encoding="utf-8")
+                simulation = "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\n" + marker_lines + "\nTX HASH:\n"
+                self.prepare_mainnet_deploy_with_storage_price(simulation_response=simulation)
+                result = self.run_script("deploy_mainnet.sh")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(any(line.startswith("gnokey maketx addpkg") and "-simulate only" not in line for line in self.log_lines()))
+
     def test_mainnet_deploy_rejects_unanchored_simulation_markers_and_gas_bounds(self):
         for simulation in (
             "NOT OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\nTX HASH:\n",
@@ -895,6 +950,7 @@ class ShellScriptTests(unittest.TestCase):
             "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\nTX HASH:\nError: failed\n",
         ):
             with self.subTest(simulation=simulation):
+                self.stub_log.write_text("", encoding="utf-8")
                 self.prepare_mainnet_deploy_with_storage_price(simulation_response=simulation)
                 result = self.run_script("deploy_mainnet.sh")
                 self.assertNotEqual(result.returncode, 0)
