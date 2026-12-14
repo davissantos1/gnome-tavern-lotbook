@@ -196,7 +196,7 @@ simulation="$(gnokey maketx addpkg \
     echo "mainnet addpkg simulation failed; no transaction was broadcast" >&2
     exit 1
   }
-if [[ "$simulation" != *"OK!"* || "$simulation" != *"STORAGE FEE:"* || "$simulation" != *"TOTAL TX COST:"* || "$simulation" != *"TX HASH:"* ]]; then
+if [[ "$simulation" != *"OK!"* || "$simulation" != *"TX HASH:"* ]]; then
   echo "simulation output was incomplete; no transaction was broadcast" >&2
   exit 1
 fi
@@ -205,22 +205,56 @@ if ! printf '%s\n' "$simulation" | grep -Eq '^HEIGHT:[[:space:]]+0[[:space:]]*$'
   echo "simulation response does not prove a read-only result; no follow-up transaction sent" >&2
   exit 1
 fi
-storage_fee="$(printf '%s\n' "$simulation" | sed -nE 's/.*STORAGE FEE:[[:space:]]*([0-9]+)ugnot.*/\1/p' | head -n 1)"
-total_cost="$(printf '%s\n' "$simulation" | sed -nE 's/.*TOTAL TX COST:[[:space:]]*([0-9]+)ugnot.*/\1/p' | head -n 1)"
-storage_fee="$(normalize_uint "$storage_fee")" || storage_fee=""
-total_cost="$(normalize_uint "$total_cost")" || total_cost=""
-if [[ ! "$storage_fee" =~ ^[0-9]+$ || ! "$total_cost" =~ ^[0-9]+$ ]] \
-  || (( storage_fee > max_deposit || total_cost < storage_fee + gas_fee || total_cost > 1000000000000000 )); then
-  echo "could not parse simulation storage fee and total cost; no transaction was broadcast" >&2
+sim_gas_wanted="$(printf '%s\n' "$simulation" | sed -nE 's/^GAS WANTED:[[:space:]]*([0-9]+).*/\1/p' | head -n 1)"
+sim_gas_used="$(printf '%s\n' "$simulation" | sed -nE 's/^GAS USED:[[:space:]]*([0-9]+).*/\1/p' | head -n 1)"
+sim_gas_wanted="$(normalize_uint "$sim_gas_wanted")" || sim_gas_wanted=""
+sim_gas_used="$(normalize_uint "$sim_gas_used")" || sim_gas_used=""
+if [[ ! "$sim_gas_wanted" =~ ^[0-9]+$ || ! "$sim_gas_used" =~ ^[0-9]+$ ]] \
+  || (( sim_gas_wanted != GAS_WANTED || sim_gas_used <= 0 || sim_gas_used > sim_gas_wanted )); then
+  echo "simulation gas values are outside the expected bounds; no transaction was broadcast" >&2
   exit 1
 fi
+has_storage_fee=0
+has_total_cost=0
+if [[ "$simulation" == *"STORAGE FEE:"* ]]; then has_storage_fee=1; fi
+if [[ "$simulation" == *"TOTAL TX COST:"* ]]; then has_total_cost=1; fi
+if (( has_storage_fee != has_total_cost )); then
+  echo "simulation reported only one cost marker; no transaction was broadcast" >&2
+  exit 1
+fi
+
 fee_buffer=$(( (gas_fee + 9) / 10 ))
-required_balance=$(( total_cost + fee_buffer ))
-printf '%s\n' "$simulation"
-if [[ "$balance" =~ ^[0-9]+$ ]]; then
-  echo "Observed balance: ${balance}ugnot; required for broadcast with 10% fee buffer: ${required_balance}ugnot."
+if (( has_storage_fee == 0 )); then
+  # gnokey v1.8.1 -simulate only omits STORAGE FEE and TOTAL TX COST. Keep the
+  # live default-deposit cap as the broadcast ceiling instead of inferring a
+  # smaller deposit from the staged package bytes.
+  deposit_cap="$max_deposit"
+  required_balance=$(( deposit_cap + fee_buffer ))
+  printf '%s\n' "$simulation"
+  echo "Simulation result is valid; simulation is read-only and using live default-deposit cap of ${deposit_cap}ugnot as the max-deposit ceiling."
+  if [[ "$balance" =~ ^[0-9]+$ ]]; then
+    echo "Observed balance: ${balance}ugnot; required for broadcast with 10% fee buffer: ${required_balance}ugnot."
+  else
+    echo "Mainnet balance is empty or unconfirmed; simulation is read-only and broadcast is unavailable."
+  fi
 else
-  echo "Mainnet balance is empty or unconfirmed; simulation is read-only and broadcast is unavailable."
+  storage_fee="$(printf '%s\n' "$simulation" | sed -nE 's/.*STORAGE FEE:[[:space:]]*([0-9]+)ugnot.*/\1/p' | head -n 1)"
+  total_cost="$(printf '%s\n' "$simulation" | sed -nE 's/.*TOTAL TX COST:[[:space:]]*([0-9]+)ugnot.*/\1/p' | head -n 1)"
+  storage_fee="$(normalize_uint "$storage_fee")" || storage_fee=""
+  total_cost="$(normalize_uint "$total_cost")" || total_cost=""
+  if [[ ! "$storage_fee" =~ ^[0-9]+$ || ! "$total_cost" =~ ^[0-9]+$ ]] \
+    || (( storage_fee > max_deposit || total_cost < storage_fee + gas_fee || total_cost > 1000000000000000 )); then
+    echo "could not parse simulation storage fee and total cost; no transaction was broadcast" >&2
+    exit 1
+  fi
+  deposit_cap="$storage_fee"
+  required_balance=$(( total_cost + fee_buffer ))
+  printf '%s\n' "$simulation"
+  if [[ "$balance" =~ ^[0-9]+$ ]]; then
+    echo "Observed balance: ${balance}ugnot; required for broadcast with 10% fee buffer: ${required_balance}ugnot."
+  else
+    echo "Mainnet balance is empty or unconfirmed; simulation is read-only and broadcast is unavailable."
+  fi
 fi
 
 if [[ "$mode" == "simulate" ]]; then
@@ -280,8 +314,8 @@ if package_path_exists "$latest_paths"; then
   exit 1
 fi
 
-# A deposit increase beyond the simulated storage fee fails at this exact cap;
-# rerun simulation instead of sending with a wider deposit limit.
+# The broadcast cap is the simulated storage fee when cost markers exist, or
+# the live default-deposit cap when gnokey omitted them; never widen it.
 echo "Broadcasting one mainnet addpkg transaction..."
 broadcast="$(gnokey maketx addpkg \
   -broadcast=true \
@@ -289,7 +323,7 @@ broadcast="$(gnokey maketx addpkg \
   -pkgdir "$stage_dir" \
   -gas-fee "${gas_fee}ugnot" \
   -gas-wanted "$GAS_WANTED" \
-  -max-deposit "${storage_fee}ugnot" \
+  -max-deposit "${deposit_cap}ugnot" \
   -chainid "$CHAIN_ID" \
   -remote "$RPC" \
   -home "$KEY_HOME" \
