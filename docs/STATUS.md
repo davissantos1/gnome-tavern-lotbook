@@ -2,6 +2,22 @@
 
 Last reviewed: 2026-12-14
 
+## Round 36 packet still describes the current executable tree — 2026-12-14 13:40 BRT
+
+`git diff --stat 356de68..HEAD` lists only three documentation files, and
+`git diff --name-only 356de68..HEAD -- '*.gno' '*.py' 'scripts/*.sh' '*.toml'
+'Makefile' 'tests/'` is empty. The pending Round 36 Claude request therefore still
+describes the executable candidate byte for byte, so no new review packet was
+built; the addendum that records this and adds the Round 37 mutation question is
+`docs/reviews/2026-12-14_round38_request_addendum.md`.
+
+Verification on this tree at 13:40 BRT: `make test` exited 0 (Python `Ran 270
+tests ... OK` plus Gno `ok .`), `make lint` exited 0, and
+`python3 scripts/gate_check.py --full` reports 1 failure / 0 warnings, still only
+REV-08. Claude is still unavailable (`Claude_Ask.sh` → "weekly limit, resets Dec
+15, 4pm"), so no verdict exists for the candidate and no deploy, transaction,
+publication or submission occurred.
+
 ## N3 mutation rerun on the current realm — Round 37 — 2026-12-14 01:30 BRT
 
 The mutation campaign recorded as "pending" after Round 36 was executed against the
