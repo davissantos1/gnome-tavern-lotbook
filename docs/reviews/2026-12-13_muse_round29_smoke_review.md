@@ -1,3 +1,9 @@
+---
+construtor: Forja
+revisor: Muse Spark 1.3
+marco: smoke-patch-round29
+data: 2026-12-13
+---
 # Muse Spark Round 29 — final smoke test review — 2026-12-13
 
 Reviewer: Muse Spark 1.3. Scope: `Makefile`, `scripts/smoke_local.py`, `tests/test_smoke_local.py`, and the corresponding duration constants in `realms/lotbook/lotbook.gno`. Review method: static and read-only. Command execution, network access, and deployment were outside scope.

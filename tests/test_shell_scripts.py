@@ -11,18 +11,33 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS = ["env.sh", "request_faucet.sh", "deploy_onyx.sh", "deploy_mainnet.sh", "gen_testnet_key.sh", "setup_gno_ci.sh", "setup_gitleaks_ci.sh"]
+SCRIPTS = ["env.sh", "request_faucet.sh", "deploy_onyx.sh", "deploy_mainnet.sh", "gen_testnet_key.sh", "setup_gno_ci.sh", "setup_gitleaks_ci.sh", "parse_package_status.py"]
 VALID_ADDR = "g1" + "a" * 38
 
 STUB_TEMPLATE = """#!/bin/bash
 printf '%s' "$(basename "$0")" >> "$STUB_LOG"
 for a in "$@"; do printf ' %s' "$a" >> "$STUB_LOG"; done
 printf '\\n' >> "$STUB_LOG"
+"""
+
+# Controlled local replacement for the package-status parser. It is injected
+# through PATH so the deploy scripts keep their real production command line;
+# the canned answer lives only in this stub, never in the scripts.
+PYTHON_STUB = """#!/bin/bash
+printf 'python3' >> "$STUB_LOG"; for a in "$@"; do printf ' %s' "$a" >> "$STUB_LOG"; done; printf '\\n' >> "$STUB_LOG"
+if [[ "$1" == *parse_package_status.py ]]; then
+  [[ -f "$1" ]] || { echo "missing parser script: $1" >&2; exit 2; }
+  if [[ -n "${STUB_PKG_STDERR:-}" ]]; then printf '%s\\n' "$STUB_PKG_STDERR" >&2; fi
+  if [[ -n "${STUB_PKG_STATUS:-}" ]]; then printf '%s\\n' "$STUB_PKG_STATUS"; fi
+  exit "${STUB_PKG_RC:-0}"
+fi
+exec "$REAL_PYTHON" "$@"
 """
 
 
@@ -53,6 +68,9 @@ class ShellScriptTests(unittest.TestCase):
             path = self.bin / name
             path.write_text(STUB_TEMPLATE, encoding="utf-8")
             path.chmod(path.stat().st_mode | stat.S_IXUSR)
+        python_stub = self.bin / "python3"
+        python_stub.write_text(PYTHON_STUB, encoding="utf-8")
+        python_stub.chmod(python_stub.stat().st_mode | stat.S_IXUSR)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -64,6 +82,9 @@ class ShellScriptTests(unittest.TestCase):
             "HOME": str(self.home),
             "STUB_LOG": str(self.stub_log),
             "STUB_STDIN": str(self.stub_stdin),
+            "STUB_PKG_STATUS": "absent",
+            "STUB_PKG_RC": "0",
+            "REAL_PYTHON": sys.executable,
         }
         env.update(extra)
         return env
@@ -119,7 +140,7 @@ class ShellScriptTests(unittest.TestCase):
         self.assertIn(VALID_ADDR, lines[0])
 
     # -- deploy_onyx.sh --------------------------------------------------
-    def prepare_deploy(self, balance_output="5000000ugnot", balance_rc=0):
+    def prepare_deploy(self, balance_output='height: 0\ndata: "5000000ugnot"', balance_rc=0):
         self.write_secret("address", VALID_ADDR + "\n")
         self.write_secret("keypass", "fake-pass\n")
         (self.root / "secrets" / "gnokey").mkdir(exist_ok=True)
@@ -150,14 +171,52 @@ class ShellScriptTests(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("consulta de saldo falhou", r.stderr)
 
-    def test_deploy_cancels_on_empty_or_unconfirmed_balance(self):
-        for output in ('data: ""', "height: 0"):
+    def test_deploy_rejects_malformed_balance_response(self):
+        for output in ('data: ""', "height: 0", 'height: 0\ndata: "5000000ugnot"\nLog: stale'):
             with self.subTest(output=output):
                 self.stub_log.write_text("", encoding="utf-8")
                 self.prepare_deploy(balance_output=output)
-                r = self.run_script("deploy_onyx.sh")
+                r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
                 self.assertEqual(r.returncode, 1)
-                self.assertIn("não confirmado", r.stderr)
+                self.assertIn("consulta de saldo response is malformed", r.stderr)
+                self.assertFalse(any(line.startswith("gnokey maketx addpkg") for line in self.log_lines()))
+
+    def test_deploy_cancels_on_empty_or_unconfirmed_balance(self):
+        self.prepare_deploy(balance_output='height: 0\ndata: ""')
+        r = self.run_script("deploy_onyx.sh")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("não confirmado", r.stderr)
+
+    def test_deploy_queries_package_status_with_exact_path_and_rpc(self):
+        self.prepare_deploy()
+        r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = [ln for ln in self.log_lines() if "parse_package_status.py" in ln]
+        self.assertEqual(len(calls), 1, self.log_lines())
+        self.assertIn("scripts/parse_package_status.py", calls[0])
+        self.assertIn("https://rpc.onyx.testnets.gno.land:443", calls[0])
+        self.assertIn(f"gno.land/r/{VALID_ADDR}/lotbook", calls[0])
+
+    def test_deploy_refuses_non_absent_package_status(self):
+        for status in ("live", "inert", "unknown", ""):
+            with self.subTest(status=status):
+                self.stub_log.write_text("", encoding="utf-8")
+                self.prepare_deploy()
+                r = self.run_script(
+                    "deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n", STUB_PKG_STATUS=status
+                )
+                self.assertEqual(r.returncode, 1)
+                self.assertIn(f"package path status is '{status}'", r.stderr)
+                self.assertFalse(any(line.startswith("gnokey maketx addpkg") for line in self.log_lines()))
+
+    def test_deploy_cancels_when_package_status_query_fails(self):
+        self.prepare_deploy()
+        r = self.run_script(
+            "deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n", STUB_PKG_STATUS="", STUB_PKG_RC="1"
+        )
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("consulta de status do pacote falhou", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") for line in self.log_lines()))
 
     def test_deploy_cancels_when_confirmed_balance_is_low(self):
         self.prepare_deploy(balance_output='height: 0\ndata: "1000ugnot"')
@@ -194,7 +253,7 @@ class ShellScriptTests(unittest.TestCase):
         self.stub(
             "gnokey",
             '{ printf "gnokey"; for a in "$@"; do printf " %s" "$a"; done; printf "\\n"; } >> "$STUB_LOG"\n'
-            'if [[ "$1" == "query" ]]; then printf \'%s\\n\' "5000000ugnot"; exit 0; fi\n'
+            'if [[ "$1" == "query" ]]; then printf \'%s\\n\' "height: 0"; printf \'%s\\n\' \'data: "5000000ugnot"\'; exit 0; fi\n'
             'if [[ "$1" == "maketx" ]]; then\n'
             '  cat >> "$STUB_STDIN"\n'
             '  pkgdir=""\n'
@@ -446,6 +505,49 @@ class ShellScriptTests(unittest.TestCase):
         r = self.run_script("deploy_mainnet.sh")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("response is malformed", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") for line in self.log_lines()))
+
+    def test_mainnet_deploy_rejects_error_marker_in_query_response(self):
+        self.prepare_mainnet_deploy(
+            gas_price_response='height: 0\ndata: {"gas":"1000","price":"1ugnot"}\nLog: stale result\n'
+        )
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("gas-price response is malformed", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") for line in self.log_lines()))
+
+    def test_mainnet_deploy_rejects_empty_query_response(self):
+        self.prepare_mainnet_deploy(gas_price_response="")
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("gas-price response is malformed", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") for line in self.log_lines()))
+
+    def test_mainnet_deploy_queries_package_status_with_exact_path_and_rpc(self):
+        self.prepare_mainnet_deploy()
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = [ln for ln in self.log_lines() if "parse_package_status.py" in ln]
+        self.assertEqual(len(calls), 1, self.log_lines())
+        self.assertIn("scripts/parse_package_status.py", calls[0])
+        self.assertIn("https://rpc.gno.land:443", calls[0])
+        self.assertIn(f"gno.land/r/{VALID_ADDR}/lotbook", calls[0])
+
+    def test_mainnet_deploy_refuses_non_absent_package_status(self):
+        for status in ("live", "inert", "unknown", ""):
+            with self.subTest(status=status):
+                self.stub_log.write_text("", encoding="utf-8")
+                self.prepare_mainnet_deploy()
+                r = self.run_script("deploy_mainnet.sh", STUB_PKG_STATUS=status)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn(f"package path status is '{status}' on mainnet", r.stderr)
+                self.assertFalse(any(line.startswith("gnokey maketx addpkg") for line in self.log_lines()))
+
+    def test_mainnet_deploy_cancels_when_package_status_query_fails(self):
+        self.prepare_mainnet_deploy()
+        r = self.run_script("deploy_mainnet.sh", STUB_PKG_STATUS="", STUB_PKG_RC="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("package-status query failed", r.stderr)
         self.assertFalse(any(line.startswith("gnokey maketx addpkg") for line in self.log_lines()))
 
     def test_mainnet_deploy_rejects_invalid_gas_price_before_simulation(self):

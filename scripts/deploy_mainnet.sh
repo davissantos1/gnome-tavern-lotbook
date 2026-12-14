@@ -72,6 +72,17 @@ normalize_uint() {
   printf '%s' "$((10#$value))"
 }
 
+query_response_is_valid() {
+  local output="$1"
+  [[ -n "$output" ]] || return 1
+  if printf '%s\n' "$output" | grep -Eq '^(Log:|[Ee]rror:|ERROR:)'; then
+    return 1
+  fi
+  printf '%s\n' "$output" | grep -Eq '^height:[[:space:]]*[0-9]+[[:space:]]*$' || return 1
+  printf '%s\n' "$output" | grep -Eq '^data:' || return 1
+  return 0
+}
+
 query_required() {
   local query="$1"
   local label="$2"
@@ -81,11 +92,18 @@ query_required() {
     echo "$label query failed; deployment cancelled" >&2
     exit 1
   fi
-  if [[ "$output" != *"height:"* || "$output" != *"data:"* ]]; then
-    echo "$label query response is malformed; deployment cancelled" >&2
+  if ! query_response_is_valid "$output"; then
+    echo "$label response is malformed; deployment cancelled" >&2
     exit 1
   fi
   printf '%s' "$output"
+}
+
+# Package-status preflight. The parser is the only component allowed to
+# interpret the RPC envelope, and its CLI has no environment test mode, so an
+# inherited variable cannot replace the node's answer.
+query_package_status() {
+  python3 scripts/parse_package_status.py "$RPC" "$pkgpath"
 }
 
 package_path_exists() {
@@ -133,6 +151,16 @@ if [[ ! "$max_deposit" =~ ^[0-9]+$ ]] || (( max_deposit <= 0 || max_deposit > 10
 fi
 
 balance_result="$(query_required "bank/balances/$address" balance)"
+
+# ONLY 'absent' is allowed; unknown/error states must fail closed
+if ! pkg_status="$(query_package_status)"; then
+  echo "package-status query failed; deployment cancelled" >&2
+  exit 1
+fi
+if [[ "$pkg_status" != "absent" ]]; then
+  echo "package path status is '$pkg_status' on mainnet; refusing permanent redeployment" >&2
+  exit 1
+fi
 balance="$(parse_ugnot "$balance_result")" || balance=""
 
 # Use a 10% fee margin above the live network rate for the initial simulation.

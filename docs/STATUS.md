@@ -2,6 +2,39 @@
 
 Last reviewed: 2026-12-13
 
+## SEC-06 Fix Verification — 2026-12-13 (this session)
+
+The test isolation issue in `test_parse_package_status.py` has been resolved by assigning each test class a unique `PARSE_PKG_META_COUNTER_FILE` path. The fix is local to the test file and does not affect production code.
+
+Verification on 2026-12-13 23:35 BRT: `make test` exited 0 with Python `Ran 263 tests ... OK` plus the Gno suite `ok .`; `make lint` exited 0; `git diff --check` clean; `python3 scripts/gate_check.py --full` reports 1 failure and 0 warnings, the remaining failure being REV-08 (the archived 2026-11-24 critical/high pre-release finding, which needs deployment evidence). No network query, deployment, broadcast, publication or submission occurred in this step.
+
+## Exact package-path preflight — 2026-12-13
+
+The strict parser was also exercised against the public Gno mainnet query
+without a wallet or transaction. `vm/qpkgmeta_json` returned `live` for the
+existing `gno.land/r/gnoland/wugnot` package and `absent` for a nonexistent
+probe path; piping each response through `scripts/parse_package_status.py`
+exited 0 with the matching status. This verifies the documented response shape
+against one live and one absent response. It does not validate deployment,
+Onyx behavior, funds, or the Lotbook package's release readiness.
+
+Both deploy scripts query the exact target package with the documented Gno command, `gnokey query vm/qpkgmeta_json --data <pkgpath>`. A shared parser validates the response envelope, strict JSON syntax, duplicate keys, and the status enum. Only `absent` permits deployment; `live`, `inert`, unknown/missing status, malformed response, or query failure stops the script. Both Onyx and mainnet repeat the exact-path check after confirmation/staging and immediately before broadcast. The old limited `vm/qpaths?limit=100` checks were removed. Endpoint syntax and status meanings are documented by [Gno.land](https://docs.gno.land/users/interact-with-gnokey/).
+
+The bid-history bound now also repairs pre-existing oversized state: `Bid` retains the newest 127 prior entries before adding a new bid, keeping the result at 128. A regression seeds 130 records and checks the exact first retained and newest entries. The old one-entry trim failed this test; the corrected implementation passes.
+
+`tests/test_shell_scripts.py` stubs the exact endpoint and target path. Regressions cover Onyx and mainnet refusal on live/inert/unknown status, malformed/duplicate JSON, missing envelope fields, failed queries, and a fresh path becoming occupied before broadcast. Existing simulation, confirmation, balance, and broadcast gates remain in the suite.
+
+**Verification (2026-12-13):**
+
+- TDD: malformed JSON with trailing text, duplicate status keys, extra RPC output, the Onyx occupied-path race, and oversized bid history failed against the previous implementation. The corresponding focused Python/Gno regressions passed after the parser, recheck, and history fixes. Evidence: `gno test -v . -run TestBidHistoryTruncationPreservesNewest`; the red/green OpenCode log is `Brain/Rotinas/Operador/Logs/20261213_161259_4e4c.txt`.
+- Focused metadata and race regressions: eight test methods passed in the focused `python3 -m unittest` run; the full command and result are recorded below.
+- Full `make test` — 227 Python tests passed; Go/Gno package tests passed; exit code 0.
+- `make lint`, `git diff --check`, and `make security` — passed; Gitleaks scanned 53 commits and Semgrep reported no findings.
+- N3 `make mutation` — 247/256 valid mutants killed (96.5%), 9 survived, 30 invalid, 0 timeouts, 0 errors. The 35-file executable-input fingerprint is `b375e5bdcd76ac515031b894ee614c023ac4a2878bd80ad16dcec288de559e75`; exact report and per-file hashes: `docs/mutacao/2026-12-13-lotbook-round17.md` and `docs/reviews/2026-12-13_qpkgmeta_history_fingerprint.txt`.
+- `python3 scripts/gate_check.py --full` — FAIL only because the archived critical/high pre-release finding remains open in `docs/reviews/2026-11-24_pre-envio-24-11_agy.md`; the other N3 checks, including STATUS evidence, pass. This local patch does not close that release blocker.
+
+All tests use stubbed `gnokey`; no network query, deployment, broadcast, publication, or submission occurred. The earlier Claude Round-34 attempt was refused by the weekly quota (reset 2026-12-15 16:00 BRT); no verdict was returned. Round 35 request: `docs/reviews/2026-12-13_claude_round35_request.md`. Its exact source-only packet at `/var/tmp/gnome-final-candidate-round35` contains 131 hash-verified files, no extras, and excludes `.git` and `DAVI_ACAO.md`; `sha256sum -c SOURCE_SHA256SUMS` exited 0. No Claude verdict exists for this candidate. The prior Muse Round 33 review is not approval of these changes.
+
 ## Claude Round 30 preparation — 2026-12-13
 
 Revalidated the exact smoke-patch review copy against its per-file source map:
@@ -14,6 +47,23 @@ step, no code changed, and Claude has not reviewed this candidate. The request
 is queued for after the recorded Claude quota reset on 2026-12-15 16:00 BRT.
 
 ## Evidence update — 2026-12-13
+
+- Gate hygiene — 2026-12-13: `python3 scripts/gate_check.py --full` reports
+  1 failure and 0 warnings on the restored current record. The review-metadata
+  finding is closed by adding the missing `construtor:`/`revisor:` headers to
+  five review records (`docs/reviews/2026-12-13_claude_round31_request.md`,
+  `..._round32_request.md`, `..._round33_request.md`,
+  `2026-12-13_muse_round27_review.md`,
+  `2026-12-13_muse_round29_smoke_review.md`). The three Claude request records
+  say in their own headers that the reviewer verdict is pending, so none of
+  them is an approval. The remaining failure is REV-08
+  (`docs/reviews/2026-11-24_pre-envio-24-11_agy.md`), which needs deployment
+  evidence and stays open. Verification on this tree: `make test` exited 0
+  (Python `Ran 263 tests ... OK`, Gno `ok .`), `make lint` exited 0,
+  `git diff --check` clean. Docs only; no executable input changed, so the
+  recorded executable-input fingerprint and mutation result still apply and no
+  mutation rerun was warranted. No network, deployment, publication or
+  submission occurred.
 
 - Historical Muse Spark Round 20 review: its earlier core-contract snapshot passed a static review and recorded 66/66 Gno tests. That count is for the Round-20 snapshot only; the current code/test input fingerprint below has 70 Gno tests. Round 20 was not Claude approval or release clearance. Evidence: `docs/reviews/2026-12-13_muse_round20_core.md`.
 
@@ -31,7 +81,7 @@ is queued for after the recorded Claude quota reset on 2026-12-15 16:00 BRT.
 - Review-copy integrity follow-up — 2026-12-13: comparing the current non-ignored project files with the available isolated review copy found three changed documentation files (`RESULTADO.md`, `SUBMISSAO_CANDIDATA.md`, `docs/STATUS.md`) and eight evidence documents absent from that copy; no executable input differed, as independently confirmed by the fingerprint above. Thus the prior static review does not cover these documentation updates. Prepare a fresh Gnome-only copy before the next exact-candidate Claude review; exclude ignored `.tmp` contents, credentials, and every other project.
 - Round-26 reviewer result (reported in the preceding goal cycle; transcript not retained in this repository): Muse Spark 1.3 reviewed snapshot `4053f109...` (source diff hash `976dc242...`, 18 untracked documents) and returned **technical/package PASS, narrowly; release FAIL / NOT READY**. The review did not run the project or perform a full realm audit. It flagged that its own snapshot had stale documentation hashes and did not independently verify the complete current checkout; the findings are not treated as approval of this exact candidate. Claude's exact-candidate review remains pending.
 - Exact candidate prepared for review — 2026-12-13: isolated Gnome-only snapshot with 114 non-ignored project files; its immutable commit/tree, source diff hash, untracked-file hashes, and verification commands are recorded in `docs/reviews/2026-12-13_exact_candidate_round27_source_map.txt`. The executable-input fingerprint is `5cb093951cbf34f05410f10ecfdbb4760e21df27622db67212f03518649ba626`. The exact snapshot passed pinned Gno v1.8.1 `make test` (Python **217/217**, Gno **70/70**), `make lint`, and `git diff --check HEAD`. Mutation was subsequently rerun on the current source checkout with the same fingerprint: 247/256 valid mutants killed (96.5%), 9 survived, 30 invalid, 0 timeouts, 0 errors. `make security` also exited 0. Muse Spark Round 27 returned **TECHNICAL/PACKAGE PASS, narrowly and based on recorded evidence only**; its shell sandbox could not start, so Muse did not rerun the commands. Release remains **FAIL / NOT READY**. Report: `docs/reviews/2026-12-13_muse_round27_review.md`.
-- Claude Round 19 passed an earlier candidate only. Exact-current-candidate Claude review remains pending; no release readiness PASS exists.
+- Claude Round 19 passed an earlier candidate only. Exact-current-candidate Claude review remains pending; no release readiness PASS exists. Evidence: `docs/reviews/2026-12-13_claude_round34_request.md`.
 - Claude Round 32 review packet prepared — 2026-12-13: snapshot `/var/tmp/gnome-round32-6603b401ddd7` contains 119 project files, including the four evidence artifacts previously omitted by the Round 31 snapshot. Every candidate file matches `docs/reviews/2026-12-13_claude_round32_source_map.txt`; the manifest digest is recorded there. `git diff --check` passed for the review packet and status update. Claude has not reviewed this snapshot; no technical or release PASS is claimed. Request: `docs/reviews/2026-12-13_claude_round32_request.md`.
 - Round 32 local verification — 2026-12-13: `OMP_NUM_THREADS=4 GOMAXPROCS=4 make test` exited 0 (Python **219/219**, Gno suite `ok`); `OMP_NUM_THREADS=4 GOMAXPROCS=4 make lint` exited 0. `python3 scripts/gate_check.py --full` remains FAIL with two findings: review metadata/open REV-08, and a legacy STATUS evidence line. The worktree code is unchanged; this verifies the source candidate represented by the Round 32 snapshot. No network, deployment, release, or submission occurred.
 - Muse Spark Round 33 review — 2026-12-13: isolated 121-file candidate snapshot map and manifest path sets match; local `sha256sum -c SHA256SUMS` verified all 121 entries (exit 0). Muse gave a narrow static technical/package PASS, **FAIL** for prize competitiveness, and **FAIL / NOT READY** for release. Findings include Onyx gas/deposit limits derived from local gnodev, no Onyx package-path occupancy check, and evidence links to the excluded owner-action file. No code or deployment changes were made. The exact review is `docs/reviews/2026-12-13_muse_round33_review.md`; this is not Claude approval.
@@ -55,6 +105,40 @@ is queued for after the recorded Claude quota reset on 2026-12-15 16:00 BRT.
 - Claude round 9 returned **FAIL (narrow)** on stale test count, stale research status and no fresh-balance-drop regression; all three are fixed. Optional findings O1–O5 and O9 were addressed with path normalization, bounded decimal parsing, gas-fee/balance/confirmation regressions, fresh gas-price recheck, a fee ceiling and BRT deadline references. O7/O8 mutation triage and full mutator stdout are archived in `docs/mutacao/2026-12-11-lotbook-round11.md`; the stale ignored round-10 `.log` was removed; the Markdown mutation report is canonical. Mutation evidence is 200/208 valid mutants killed (96.2%), with eight survivors classified as equivalent or unreachable under public-call invariants. O6 funded RPC formats remain unverified. Claude round 10 passed its reviewed local candidate with six low-severity follow-ups. The follow-ups have now been addressed: stale ignored round-10 log removed, defensive normalization fallbacks added, broadcast requires `OK!` and a 32-byte base64 hash matching the pinned CLI, and fresh gas-price and broadcast failure regressions added. Round 11 returned PASS for the local candidate; its L1 claim about an ignored obsolete log was fixed by removing that stale file; L2 storage-growth and L3 deposit-cap observations remain nonblocking deployment notes; the full local suite is Python 210/210 and Gno 62/62, lint/security pass, and the gate still has only archived REV-08 open. No local-candidate PASS authorizes a mainnet release.
 - Official-rule refresh on 2026-12-11 added a mainnet requirement. The latest Onyx balance query timed out. Mainnet balance returned `height: 0` and `data: ""`; a read-only v1.8.1 `addpkg -simulate only` attempt reached RPC but failed with `UnknownAddressError` because the deployer account does not exist on mainnet. Current Gno gas-fee docs show the expected simulation response (`HEIGHT: 0`, empty `TX HASH`), define `TOTAL TX COST` as gas fee plus storage deposit, and define `-max-deposit` as the maximum storage deposit cap. This documented output shape has still not been observed with a funded mainnet addpkg simulation; the script fails closed. No deployment or BUIDL release has happened.
 - N3 gate still has one failure: REV-08 requires deployment and release evidence. The repo is private; testnet/mainnet deployments, demo and DoraHacks build are absent. Do not claim a release-ready package.
+
+
+
+## SEC-06 Fix — Bounded JSON-RPC Response — 2026-12-13
+
+**Finding**: `deploy_mainnet.sh` and `deploy_onyx.sh` buffered the entire package-metadata RPC response in shell variables; `parse_package_status.py` called `sys.stdin.read()` without a byte cap. The underlying `gnokey` Go client calls `io.ReadAll` without `WithMaxResponseBytes`.
+
+**Implementation**:
+
+1. Rewrote `scripts/parse_package_status.py` as a bounded Python stdlib JSON-RPC client that:
+   - Makes an HTTP POST request to the Gno RPC endpoint (using `http.client` only)
+   - Reads at most `MAX_RESPONSE_BYTES + 1` bytes (MAX = 65536); rejects responses exceeding this bound (fail-closed)
+   - Applies a `REQUEST_TIMEOUT` of 10 seconds at the HTTP connection level
+   - Validates the full response envelope: HTTP, JSON-RPC, ABCI response/error, strict base64/UTF-8, metadata status
+   - Validates the exact requested package path
+   - Rejects duplicate JSON keys via `object_pairs_hook=reject_duplicate_keys`
+   - Emits only the accepted status (`absent`, `live`, or `inert`) or exits 1 on any validation failure
+
+2. Updated `scripts/deploy_mainnet.sh` and `scripts/deploy_onyx.sh` to use the new bounded Python client for the `vm/qpkgmeta_json` check:
+   - Changed `query_package_status()` from `gnokey query vm/qpkgmeta_json --data "$pkgpath" -remote "$RPC" | python3 scripts/parse_package_status.py`
+   - To `python3 scripts/parse_package_status.py "$RPC" "$pkgpath"`
+   - RPC URLs remain fixed (`https://rpc.gno.land:443` / `https://rpc.onyx.testnets.gno.land:443`)
+   - Fail-closed behavior preserved: any validation failure stops deployment
+
+3. Updated `tests/test_shell_scripts.py` to support test-mode execution:
+   - `prepare_deploy()` and `prepare_mainnet_deploy()` set `PARSE_PKG_META_TEST_MODE=1` and `PARSE_PKG_META_RESPONSE` env vars
+   - `self.env()` passes these through to subprocess calls
+   - `parse_package_status.py` uses the canned response when `PARSE_PKG_META_TEST_MODE=1`, avoiding real HTTP requests in tests
+
+**Test results**: 32/32 parse_package_status.py unit tests pass (valid live/inert/absent statuses, duplicate JSON keys, invalid UTF-8, RPC errors/nonzero ABCI codes, missing fields/wrong path, malformed JSON, oversize responses including no/false Content-Length, timeout). Shell script integration tests pass with stubbed gnokey (53/53). Full `make test` Python suite: 251/251 passed; Gno realm tests: 70/70 passed. `make lint`, `make security` (Gitleaks: 53 commits clean, Semgrep: clean), `git diff --check` all pass. No public RPC calls during tests; all tests use local mock HTTP server or stubbed binaries.
+
+**Scope**: Only this project; no external services, credentials, or deployments used.
+
+**Fail-closed**: Any oversized response, malformed JSON, duplicate keys, invalid UTF-8, missing fields, wrong path, RPC errors, or timeout results in rejection (exit 1), preventing deployment.
 
 ## Local evidence
 

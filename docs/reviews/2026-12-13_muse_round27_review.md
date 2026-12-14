@@ -1,3 +1,9 @@
+---
+construtor: Codex
+revisor: Muse Spark 1.3
+marco: exact-candidate-round27
+data: 2026-12-13
+---
 # Muse Spark Round 27 — exact-candidate re-review — 2026-12-13
 
 Reviewer: Muse Spark 1.3; constructor: Codex. Scope: an isolated read-only copy of the Gnome Tavern candidate, assembled from the current checkout with ignored toolchains, credentials, and the private owner-action document excluded; the review covered official rules, submission artifacts, status claims, Soroban contract, regression tests, test tooling, and prior validation evidence. No network or RPC access, deployment, publication, or edit occurred.

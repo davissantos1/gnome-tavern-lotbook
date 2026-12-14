@@ -1,3 +1,11 @@
+---
+construtor: Codex
+revisor: Claude
+marco: exact-candidate-round33
+data: 2026-12-13
+# Review request record: the Claude verdict is still pending; this file is not
+# an approval. Muse Spark's separate Round 33 record returned FAIL for release.
+---
 # Muse Spark and Claude review request — Gnome Tavern — Round 33
 
 Review the read-only isolated candidate at /var/tmp/gnome-round33-88bfad8. Do not inspect the parent repository, any other project, credentials, ignored files, or the owner's private action file. Do not use network/API, run commands, modify files, deploy, publish, or contact anyone.

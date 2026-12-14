@@ -1,3 +1,11 @@
+---
+construtor: Codex
+revisor: Claude
+marco: exact-candidate-round32
+data: 2026-12-13
+# Review request record: the reviewer verdict is still pending; this file is
+# not an approval.
+---
 # Claude review request — Gnome Tavern — Round 32
 
 Perform a read-only adversarial review of the exact isolated snapshot below. Do not modify the candidate, access another project, use network/API calls, deploy, publish, contact DoraHacks, or inspect the owner's private action file.
