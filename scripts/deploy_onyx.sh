@@ -258,7 +258,7 @@ if (( ugnot_extracted < REQUIRED_UGNOT )); then
   echo "saldo abaixo do mínimo conservador de ${REQUIRED_UGNOT} ugnot; deploy cancelado" >&2
   exit 1
 fi
-echo "Saldo RPC confirmado: ${ugnot_extracted} ugnot (mínimo: ${REQUIRED_UGNOT})."
+echo "Saldo RPC confirmado: ${ugnot_extracted} ugnot; verificação final incluirá a estimativa do depósito."
 
 # ONLY 'absent' is allowed; unknown/error states must fail closed
 if ! status_present="$(query_package_status)"; then
@@ -328,8 +328,13 @@ simulation_gas_wanted="$(normalize_uint "$simulation_gas_wanted")" || simulation
 simulation_gas_used="$(normalize_uint "$simulation_gas_used")" || simulation_gas_used=""
 if ! printf '%s\n' "$simulation" | grep -Fxq 'OK!' \
   || printf '%s\n' "$simulation" | grep -Eq '^(Log:|[Ee]rror:|ERROR:)' \
+  || (( $(printf '%s\n' "$simulation" | grep -c '^OK!$') != 1 )) \
+  || (( $(printf '%s\n' "$simulation" | grep -c '^HEIGHT:') != 1 )) \
   || ! printf '%s\n' "$simulation" | grep -Eq '^HEIGHT:[[:space:]]+0[[:space:]]*$' \
+  || (( $(printf '%s\n' "$simulation" | grep -c '^TX HASH:') != 1 )) \
   || ! printf '%s\n' "$simulation" | grep -Eq '^TX HASH:[[:space:]]*$' \
+  || (( $(printf '%s\n' "$simulation" | grep -c '^GAS WANTED:') != 1 )) \
+  || (( $(printf '%s\n' "$simulation" | grep -c '^GAS USED:') != 1 )) \
   || [[ ! "$simulation_gas_wanted" =~ ^[0-9]+$ || ! "$simulation_gas_used" =~ ^[0-9]+$ ]] \
   || (( simulation_gas_wanted != GAS_WANTED || simulation_gas_used <= 0 || simulation_gas_used > simulation_gas_wanted )); then
   printf '%s\n' "$simulation" >&2
@@ -352,8 +357,7 @@ if (( live_storage_price != fresh_storage_price )); then
   exit 1
 fi
 echo "storage_price Onyx confirmado: ${fresh_storage_price} ugnot/byte (sem alterações desde a estimativa)."
-# the first query makes the computed fee stale, so the deploy is cancelled
-# instead of broadcasting an underpaid transaction.
+# Recheck the gas rate after confirmation so a changed fee cannot be broadcast.
 read_gas_price "consulta de gas-price antes do broadcast" || { echo "deploy cancelado" >&2; exit 1; }
 fresh_gas_fee="$(gas_fee_for_live_price)"
 if (( fresh_gas_fee != gas_fee )); then
@@ -411,8 +415,11 @@ if ! broadcast="$(gnokey maketx addpkg \
   echo "transação Onyx falhou; confira o estado da rede antes de tentar novamente" >&2
   exit 1
 fi
-tx_hash="$(printf '%s\n' "$broadcast" | sed -nE 's/.*TX HASH:[[:space:]]*([^[:space:]]+).*/\1/p' | head -n 1)"
-if [[ "$broadcast" != *"OK!"* || ! "$tx_hash" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+tx_hash="$(printf '%s\n' "$broadcast" | sed -nE 's/^TX HASH:[[:space:]]*([^[:space:]]+)[[:space:]]*$/\1/p')"
+if (( $(printf '%s\n' "$broadcast" | grep -c '^OK!$') != 1 )) \
+  || printf '%s\n' "$broadcast" | grep -Eq '^(Log:|[Ee]rror:|ERROR:)' \
+  || (( $(printf '%s\n' "$broadcast" | grep -c '^TX HASH:') != 1 )) \
+  || [[ ! "$tx_hash" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
   printf '%s\n' "$broadcast" >&2
   echo "resposta de broadcast Onyx sem recibo válido; confira a rede antes de tentar novamente" >&2
   exit 1

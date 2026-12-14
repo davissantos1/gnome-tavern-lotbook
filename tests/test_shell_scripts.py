@@ -190,7 +190,7 @@ class ShellScriptTests(unittest.TestCase):
             '  esac\n'
             f"  printf '%s\\n' '{balance_output}'\n"
             f"  exit {balance_rc}\n"
-            'elif [[ "$1" == "maketx" ]]; then if [[ " $* " == *" -simulate only "* ]]; then printf \'OK!\\nGAS WANTED: 40000000\\nGAS USED: 30000\\nHEIGHT:     0\\nTX HASH:    \\n\'; else printf \'OK!\\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\\n\'; fi; exit 0\n'
+            'elif [[ "$1" == "maketx" ]]; then if [[ " $* " == *" -simulate only "* ]]; then printf \'OK!\\nGAS WANTED: 40000000\\nGAS USED: 30000\\nHEIGHT:     0\\nTX HASH:    \\n\'; elif [[ "${BROADCAST_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$BROADCAST_RESPONSE"; else printf \'OK!\\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\\n\'; fi; exit 0\n'
             "fi\n",
         )
 
@@ -575,7 +575,7 @@ class ShellScriptTests(unittest.TestCase):
             f"  exit {balance_rc}\n"
             'elif [[ "$1" == "maketx" ]]; then\n'
             '  cat >> "$STUB_STDIN"\n'
-            f'  if [[ " $* " == *" -simulate only "* ]]; then printf \'%s\' {simulation_arg}; else printf \'%s\' {broadcast_arg}; fi\n'
+            f'  if [[ " $* " == *" -simulate only "* ]]; then printf \'%s\' {simulation_arg}; elif [[ "${{BROADCAST_RESPONSE+x}}" == "x" ]]; then printf \'%s\' "$BROADCAST_RESPONSE"; else printf \'%s\' {broadcast_arg}; fi\n'
             '  exit 0\n'
             "fi\n",
         )
@@ -746,6 +746,9 @@ class ShellScriptTests(unittest.TestCase):
             'OK!\nGAS WANTED: 1\nGAS USED: 30000\nHEIGHT: 0\nTX HASH:\n',
             'OK!\nGAS WANTED: 40000000\nGAS USED: 40000001\nHEIGHT: 0\nTX HASH:\n',
             'OK!\nGAS WANTED: 40000000\nGAS USED: 30000\nHEIGHT: 0\nTX HASH:\nLog: failed',
+            'OK!\nOK!\nGAS WANTED: 40000000\nGAS USED: 30000\nHEIGHT: 0\nTX HASH:\n',
+            'OK!\nGAS WANTED: 40000000\nGAS USED: 30000\nGAS USED: 30000\nHEIGHT: 0\nTX HASH:\n',
+            'OK!\nGAS WANTED: 40000000\nGAS USED: 30000\nHEIGHT: 0\nHEIGHT: 0\nTX HASH:\n',
         ):
             with self.subTest(simulation=simulation):
                 self.stub_log.write_text("", encoding="utf-8")
@@ -753,6 +756,23 @@ class ShellScriptTests(unittest.TestCase):
                 result = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual([line for line in self._onyx_broadcast_lines() if "-simulate only" not in line], [])
+
+    def test_deploy_onyx_rejects_ambiguous_broadcast_receipt(self):
+        for receipt in (
+            'NOT OK!\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n',
+            'OK!\nOK!\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n',
+            'OK!\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n',
+            'OK!\nLog: failed\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n',
+        ):
+            with self.subTest(receipt=receipt):
+                self.stub_log.write_text("", encoding="utf-8")
+                self.prepare_deploy_with_storage_price()
+                result = self.run_script(
+                    "deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n",
+                    BROADCAST_RESPONSE=receipt,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("resposta de broadcast Onyx", result.stderr)
 
     def test_deploy_onyx_simulation_and_broadcast_use_same_deposit_cap(self):
         self.prepare_deploy_with_storage_price(storage_price_output='height: 0\ndata: "2ugnot"')
@@ -790,6 +810,7 @@ class ShellScriptTests(unittest.TestCase):
         balance_count_file = shlex.quote(f"{self.stub_log}.balance-count")
         paths_count_file = shlex.quote(f"{self.stub_log}.paths-count")
         gas_price_count_file = shlex.quote(f"{self.stub_log}.gas-price-count")
+        deposit_count_file = shlex.quote(f"{self.stub_log}.deposit-count")
         storage_price_count_file = shlex.quote(f"{self.stub_log}.storage-price-count")
         storage_price_response_arg = shlex.quote(storage_price_response)
         self.stub(
@@ -807,7 +828,7 @@ class ShellScriptTests(unittest.TestCase):
             f'    auth/gasprice) count_file={gas_price_count_file}; count=0; [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"; count=$((count + 1)); printf "%s" "$count" > "$count_file";\n'
             '      if (( count > 1 )) && [[ "${FRESH_GAS_PRICE_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$FRESH_GAS_PRICE_RESPONSE"; exit 0; fi;\n'
             '      printf \'%s\' ' + gas_price_output + ' ;;\n'
-            '    params/vm:p:default_deposit) printf \'%s\' ' + deposit_output + ' ;;\n'
+            f'    params/vm:p:default_deposit) count_file={deposit_count_file}; count=0; [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"; count=$((count + 1)); printf "%s" "$count" > "$count_file"; if (( count > 1 )) && [[ "${{FRESH_DEPOSIT_RESPONSE+x}}" == "x" ]]; then printf \'%s\' "$FRESH_DEPOSIT_RESPONSE"; exit 0; fi; printf \'%s\' {deposit_output} ;;\n'
             '    params/vm:p:storage_price) count_file=' + storage_price_count_file + '; count=0; [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"; count=$((count + 1)); printf "%s" "$count" > "$count_file";\n'
             '      if (( count > 1 )) && [[ "${FRESH_STORAGE_PRICE_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$FRESH_STORAGE_PRICE_RESPONSE"; exit 0; fi;\n'
             '      printf \'%s\' ' + storage_price_response_arg + ' ;;\n'
@@ -823,7 +844,7 @@ class ShellScriptTests(unittest.TestCase):
             'elif [[ "$1" == "maketx" ]]; then\n'
             '  cat >> "$STUB_STDIN"\n'
             '  if [[ " $* " == *" -simulate only "* ]]; then\n'
-            '    if [[ -n \"${STUB_SIMULATION_SEQUENCE:-}\" ]]; then count_file=\"$STUB_LOG.sim-count\"; count=0; [[ ! -f \"$count_file\" ]] || count=\"$(cat \"$count_file\")\"; count=$((count + 1)); printf \"%s\" \"$count\" > \"$count_file\"; IFS=\"|\" read -r -a responses <<< \"$STUB_SIMULATION_SEQUENCE\"; index=$((count - 1)); (( index < ${#responses[@]} )) || index=$((${#responses[@]} - 1)); printf \"%b\" \"${responses[$index]}\"; else printf \'%s\' ' + simulation_output + '; fi\n'
+            '    if [[ -n "${STUB_SIMULATION_SEQUENCE:-}" ]]; then count_file="$STUB_LOG.sim-count"; count=0; [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"; count=$((count + 1)); printf "%s" "$count" > "$count_file"; IFS="|" read -r -a responses <<< "$STUB_SIMULATION_SEQUENCE"; index=$((count - 1)); (( index < ${#responses[@]} )) || index=$((${#responses[@]} - 1)); printf "%b" "${responses[$index]}"; else printf \'%s\' ' + simulation_output + '; fi\n'
             '  else if [[ "${BROADCAST_FAIL:-0}" == "1" ]]; then echo "broadcast RPC failure" >&2; exit 9; '
             'elif [[ "${BROADCAST_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$BROADCAST_RESPONSE"; '
             'else printf \'OK!\\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\\n\'; fi; fi\n'
@@ -927,6 +948,60 @@ class ShellScriptTests(unittest.TestCase):
         self.assertIn("mainnet storage price changed", result.stderr)
         self.assertFalse(any(line.startswith("gnokey maketx addpkg") and "-simulate only" not in line for line in self.log_lines()))
 
+    def test_mainnet_marker_present_default_deposit_change_before_broadcast_is_rejected(self):
+        simulation = (
+            "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\n"
+            "STORAGE FEE: 2700000ugnot\nTOTAL TX COST: 2744000ugnot\nTX HASH:\n"
+        )
+        self.prepare_mainnet_deploy_with_storage_price(
+            simulation_response=simulation,
+            balance="100000000ugnot",
+        )
+        result = self.run_script(
+            "deploy_mainnet.sh", script_args=("--broadcast",),
+            stdin="DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            FRESH_DEPOSIT_RESPONSE='height: 0\ndata: "99999999ugnot"\n',
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("storage-deposit limit changed", result.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") and "-simulate only" not in line for line in self.log_lines()))
+
+    def test_mainnet_markerless_broadcast_reuses_validated_estimated_cap(self):
+        simulation = "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\nTX HASH:\n"
+        self.prepare_mainnet_deploy_with_storage_price(
+            simulation_response=simulation,
+            balance="100000000ugnot",
+        )
+        result = self.run_script(
+            "deploy_mainnet.sh", script_args=("--broadcast",),
+            stdin="DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            STUB_SIMULATION_SEQUENCE=simulation.replace("\n", "\\n") + "|" + simulation.replace("\n", "\\n"),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = [line for line in self.log_lines() if line.startswith("gnokey maketx addpkg")]
+        self.assertEqual(len(calls), 3, calls)
+        caps = [line.split("-max-deposit ", 1)[1].split()[0] for line in calls]
+        self.assertEqual(caps[1], caps[2])
+        self.assertEqual(caps[1], "198ugnot")
+        self.assertIn("-simulate only", calls[0])
+        self.assertIn("-simulate only", calls[1])
+        self.assertNotIn("-simulate only", calls[2])
+
+    def test_mainnet_markerless_broadcast_refuses_failed_second_simulation(self):
+        simulation = "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\nTX HASH:\n"
+        self.prepare_mainnet_deploy_with_storage_price(
+            simulation_response=simulation,
+            balance="100000000ugnot",
+        )
+        result = self.run_script(
+            "deploy_mainnet.sh", script_args=("--broadcast",),
+            stdin="DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
+            STUB_SIMULATION_SEQUENCE=simulation.replace("\n", "\\n") + "|ERROR: failed\\n",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("estimated-deposit simulation did not validate", result.stderr)
+        self.assertFalse(any(line.startswith("gnokey maketx addpkg") and "-simulate only" not in line for line in self.log_lines()))
+
     def test_mainnet_storage_marker_parser_rejects_noncanonical_values(self):
         for marker_lines in (
             "STORAGE FEE: 0ugnot\nTOTAL TX COST: 44000ugnot",
@@ -945,6 +1020,10 @@ class ShellScriptTests(unittest.TestCase):
     def test_mainnet_deploy_rejects_unanchored_simulation_markers_and_gas_bounds(self):
         for simulation in (
             "NOT OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\nTX HASH:\n",
+            "OK!\nOK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\nTX HASH:\n",
+            "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nGAS USED: 30000000\nHEIGHT: 0\nTX HASH:\n",
+            "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\nHEIGHT: 0\nTX HASH:\n",
+            "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\nTX HASH:\nTX HASH:\n",
             "OK!\nGAS WANTED: 1\nGAS USED: 30000000\nHEIGHT: 0\nTX HASH:\n",
             "OK!\nGAS WANTED: 40000000\nGAS USED: 40000001\nHEIGHT: 0\nTX HASH:\n",
             "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\nTX HASH:\nError: failed\n",
@@ -1094,6 +1173,7 @@ class ShellScriptTests(unittest.TestCase):
             '      if (( count > 1 )) && [[ "${FRESH_GAS_PRICE_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$FRESH_GAS_PRICE_RESPONSE"; exit 0; fi;\n'
             '      printf \'%s\' ' + gas_price_output + ' ;;\n'
             '    params/vm:p:default_deposit) printf \'%s\' ' + deposit_output + ' ;;\n'
+            '    params/vm:p:storage_price) printf \'height: 0\\ndata: "1ugnot"\\n\' ;;\n'
             f'    vm/qpaths\\?limit=100)\n'
             f'      count_file={paths_count_file}; count=0; [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"; count=$((count + 1)); printf "%s" "$count" > "$count_file"\n'
             '      if (( count > 1 )); then\n'
@@ -1106,7 +1186,7 @@ class ShellScriptTests(unittest.TestCase):
             'elif [[ "$1" == "maketx" ]]; then\n'
             '  cat >> "$STUB_STDIN"\n'
             '  if [[ " $* " == *" -simulate only "* ]]; then\n'
-            '    printf \'%s\' ' + simulation_output + '\n'
+            '    if [[ -n "${STUB_SIMULATION_SEQUENCE:-}" ]]; then count_file="$STUB_LOG.sim-count"; count=0; [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"; count=$((count + 1)); printf "%s" "$count" > "$count_file"; IFS="|" read -r -a responses <<< "$STUB_SIMULATION_SEQUENCE"; index=$((count - 1)); (( index < ${#responses[@]} )) || index=$((${#responses[@]} - 1)); printf "%b" "${responses[$index]}"; else printf \'%s\' ' + simulation_output + '; fi\n'
             '  else if [[ "${BROADCAST_FAIL:-0}" == "1" ]]; then echo "broadcast RPC failure" >&2; exit 9; '
             'elif [[ "${BROADCAST_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$BROADCAST_RESPONSE"; '
             'else printf \'OK!\\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\\n\'; fi; fi\n'
@@ -1350,7 +1430,11 @@ class ShellScriptTests(unittest.TestCase):
         self.assertEqual(self.log_lines(), [])
 
     def test_mainnet_deploy_broadcasts_only_after_phrase_and_verified_balance(self):
-        self.prepare_mainnet_deploy()
+        marker_sim = (
+            "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\n"
+            "STORAGE FEE: 2700000ugnot\nTOTAL TX COST: 2744000ugnot\nTX HASH:\n"
+        )
+        self.prepare_mainnet_deploy_with_storage_price(simulation_response=marker_sim)
         r = self.run_script("deploy_mainnet.sh", "DEPLOY LOTBOOK MAINNET PERMANENTLY\n", script_args=("--broadcast",))
         self.assertEqual(r.returncode, 0, r.stderr)
         lines = self.log_lines()
@@ -1363,7 +1447,14 @@ class ShellScriptTests(unittest.TestCase):
         self.assertIn("TX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", r.stdout)
 
     def test_mainnet_deploy_broadcasts_at_exact_required_balance_boundary(self):
-        self.prepare_mainnet_deploy(balance="2748400ugnot")
+        marker_sim = (
+            "OK!\nGAS WANTED: 40000000\nGAS USED: 30000000\nHEIGHT: 0\n"
+            "STORAGE FEE: 2700000ugnot\nTOTAL TX COST: 2744000ugnot\nTX HASH:\n"
+        )
+        self.prepare_mainnet_deploy_with_storage_price(
+            balance="2748400ugnot",
+            simulation_response=marker_sim,
+        )
         r = self.run_script(
             "deploy_mainnet.sh",
             "DEPLOY LOTBOOK MAINNET PERMANENTLY\n",
@@ -1389,7 +1480,7 @@ class ShellScriptTests(unittest.TestCase):
             BROADCAST_RESPONSE="OK!\nTX HASH: \n",
         )
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("no transaction hash", r.stderr)
+        self.assertIn("broadcast response was incomplete", r.stderr)
 
     def test_mainnet_deploy_rejects_broadcast_without_success_marker(self):
         self.prepare_mainnet_deploy()
@@ -1494,7 +1585,7 @@ class ShellScriptTests(unittest.TestCase):
         )
         r = self.run_script("deploy_mainnet.sh")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("simulation response does not prove a read-only", r.stderr)
+        self.assertIn("simulation output was incomplete", r.stderr)
 
     # -- gen_testnet_key.sh ---------------------------------------------
     def test_gen_key_reuses_existing_key(self):

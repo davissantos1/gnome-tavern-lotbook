@@ -23,10 +23,12 @@ FUNDS = 10_000_000_000
 
 
 def tool_environment(source=None):
+    """Build a tool environment with explicit defaults for missing values."""
     env = dict(os.environ if source is None else source)
     tool_root = Path(env.get("GNO_INSTALL_ROOT") or (Path.home() / ".gno"))
-    env["PATH"] = f"{tool_root / 'bin'}:{env['PATH']}"
-    env.setdefault("GNOROOT", str(tool_root / "src"))
+    env["PATH"] = f"{tool_root / 'bin'}:{env.get('PATH') or os.defpath}"
+    if not env.get("GNOROOT", "").strip():
+        env["GNOROOT"] = str(tool_root / "src")
     return env
 
 

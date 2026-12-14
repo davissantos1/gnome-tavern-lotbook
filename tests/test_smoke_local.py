@@ -72,6 +72,15 @@ class SmokeHelperTests(unittest.TestCase):
 
         self.assertEqual(env["GNOROOT"], "/custom/gnoroot")
 
+    def test_tool_environment_defaults_missing_path_and_empty_gnoroot(self):
+        env = smoke.tool_environment({
+            "GNO_INSTALL_ROOT": "/tmp/gno-toolchain",
+            "GNOROOT": "",
+        })
+
+        self.assertEqual(env["PATH"], f"/tmp/gno-toolchain/bin:{smoke.os.defpath}")
+        self.assertEqual(env["GNOROOT"], "/tmp/gno-toolchain/src")
+
     def test_local_smoke_keeps_its_own_budget(self):
         # The deploy script now asks the live Onyx RPC for the gas fee and the
         # deposit cap, so the local gnodev smoke must not read those from it.

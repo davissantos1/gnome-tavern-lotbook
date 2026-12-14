@@ -135,8 +135,8 @@ query_storage_price() {
   fi
   mapfile -t lines <<< "$output"
   if (( ${#lines[@]} == 2 )) \
-    && [[ "${lines[0]}" =~ ^height:[[:space:]]*[0-9]+$ ]] \
-    && [[ "${lines[1]}" =~ ^data:[[:space:]]*\"([0-9]{1,16})ugnot\"$ ]]; then
+    && [[ "${lines[0]}" =~ ^height:[[:space:]]*[0-9]+[[:space:]]*$ ]] \
+    && [[ "${lines[1]}" =~ ^data:[[:space:]]*\"([0-9]{1,16})ugnot\"[[:space:]]*$ ]]; then
     local amount="${BASH_REMATCH[1]}"
     if (( 10#$amount > 0 && 10#$amount <= MAX_DEPOSIT )); then
       printf '%s' "$((10#$amount))"
@@ -254,14 +254,19 @@ simulation="$(gnokey maketx addpkg \
     echo "mainnet addpkg simulation failed; no transaction was broadcast" >&2
     exit 1
   }
-if ! printf '%s\n' "$simulation" | grep -Fxq 'OK!' \
+if (( $(printf '%s\n' "$simulation" | grep -c '^OK!$') != 1 )) \
   || printf '%s\n' "$simulation" | grep -Eq '^(Log:|[Ee]rror:|ERROR:)' \
+  || (( $(printf '%s\n' "$simulation" | grep -c '^HEIGHT:') != 1 )) \
+  || ! printf '%s\n' "$simulation" | grep -Eq '^HEIGHT:[[:space:]]+0[[:space:]]*$' \
+  || (( $(printf '%s\n' "$simulation" | grep -c '^TX HASH:') != 1 )) \
   || ! printf '%s\n' "$simulation" | grep -Eq '^TX HASH:[[:space:]]*$'; then
   echo "simulation output was incomplete; no transaction was broadcast" >&2
   exit 1
 fi
-if ! printf '%s\n' "$simulation" | grep -Eq '^HEIGHT:[[:space:]]+0[[:space:]]*$' \
-  || ! printf '%s\n' "$simulation" | grep -Eq '^TX HASH:[[:space:]]*$'; then
+if (( $(printf '%s\n' "$simulation" | grep -c '^GAS WANTED:') != 1 )) \
+  || (( $(printf '%s\n' "$simulation" | grep -c '^GAS USED:') != 1 )) \
+  || ! printf '%s\n' "$simulation" | grep -Eq '^GAS WANTED:[[:space:]]*[0-9]+[[:space:]]*$' \
+  || ! printf '%s\n' "$simulation" | grep -Eq '^GAS USED:[[:space:]]*[0-9]+[[:space:]]*$'; then
   echo "simulation response does not prove a read-only result; no follow-up transaction sent" >&2
   exit 1
 fi
@@ -276,21 +281,21 @@ if [[ ! "$sim_gas_wanted" =~ ^[0-9]+$ || ! "$sim_gas_used" =~ ^[0-9]+$ ]] \
 fi
 has_storage_fee=0
 has_total_cost=0
-if [[ "$simulation" == *"STORAGE FEE:"* ]]; then has_storage_fee=1; fi
-if [[ "$simulation" == *"TOTAL TX COST:"* ]]; then has_total_cost=1; fi
+if printf '%s\n' "$simulation" | grep -Eq '^STORAGE FEE:[[:space:]]*[0-9]+ugnot[[:space:]]*$'; then has_storage_fee=1; fi
+if printf '%s\n' "$simulation" | grep -Eq '^TOTAL TX COST:[[:space:]]*[0-9]+ugnot[[:space:]]*$'; then has_total_cost=1; fi
 if (( has_storage_fee != has_total_cost )); then
   echo "simulation reported only one cost marker; no transaction was broadcast" >&2
   exit 1
 fi
 
 fee_buffer=$(( (gas_fee + 9) / 10 ))
+live_storage_price="$(query_storage_price)" || exit 1
 if (( has_storage_fee == 0 )); then
   # gnokey v1.8.1 -simulate only omits STORAGE FEE and TOTAL TX COST.
   # Estimate deposit from staged bytes and the live storage price:
   #   deposit = staged_bytes * live_storage_price * 2  (2x safety margin)
   # Reject if the estimate exceeds the live default_deposit cap.
   echo "Staged bytes: ${staged_bytes}"
-  live_storage_price="$(query_storage_price)" || exit 1
   echo "Live storage price: ${live_storage_price} ugnot/byte"
   estimated_deposit="$(estimate_storage_deposit "$staged_bytes" "$live_storage_price")" || {
     echo "storage-deposit estimate exceeds safe bounds; deployment cancelled" >&2
@@ -317,12 +322,18 @@ if (( has_storage_fee == 0 )); then
   sim_gas_used="$(printf '%s\n' "$simulation" | sed -nE 's/^GAS USED:[[:space:]]*([0-9]+)[[:space:]]*$/\1/p' | head -n 1)"
   sim_gas_wanted="$(normalize_uint "$sim_gas_wanted")" || sim_gas_wanted=""
   sim_gas_used="$(normalize_uint "$sim_gas_used")" || sim_gas_used=""
-  if ! printf '%s\n' "$simulation" | grep -Fxq 'OK!' \
+  if (( $(printf '%s\n' "$simulation" | grep -c '^OK!$') != 1 )) \
     || printf '%s\n' "$simulation" | grep -Eq '^(Log:|[Ee]rror:|ERROR:)' \
+    || (( $(printf '%s\n' "$simulation" | grep -c '^HEIGHT:') != 1 )) \
     || ! printf '%s\n' "$simulation" | grep -Eq '^HEIGHT:[[:space:]]+0[[:space:]]*$' \
+    || (( $(printf '%s\n' "$simulation" | grep -c '^TX HASH:') != 1 )) \
     || ! printf '%s\n' "$simulation" | grep -Eq '^TX HASH:[[:space:]]*$' \
+    || (( $(printf '%s\n' "$simulation" | grep -c '^GAS WANTED:') != 1 )) \
+    || (( $(printf '%s\n' "$simulation" | grep -c '^GAS USED:') != 1 )) \
+    || (( $(printf '%s\n' "$simulation" | grep -Ec '^(STORAGE FEE:|TOTAL TX COST:)') != 0 )) \
     || [[ ! "$sim_gas_wanted" =~ ^[0-9]+$ || ! "$sim_gas_used" =~ ^[0-9]+$ ]] \
     || (( sim_gas_wanted != GAS_WANTED || sim_gas_used <= 0 || sim_gas_used > sim_gas_wanted )); then
+    printf '%s\n' "$simulation" >&2
     echo "estimated-deposit simulation did not validate the broadcast cap; no transaction was broadcast" >&2
     exit 1
   fi
@@ -335,12 +346,13 @@ if (( has_storage_fee == 0 )); then
     echo "Mainnet balance is empty or unconfirmed; simulation is read-only and broadcast is unavailable."
   fi
 else
-  storage_fee="$(printf '%s\n' "$simulation" | sed -nE 's/.*STORAGE FEE:[[:space:]]*([0-9]+)ugnot.*/\1/p' | head -n 1)"
-  total_cost="$(printf '%s\n' "$simulation" | sed -nE 's/.*TOTAL TX COST:[[:space:]]*([0-9]+)ugnot.*/\1/p' | head -n 1)"
+  storage_fee="$(printf '%s\n' "$simulation" | sed -nE 's/^STORAGE FEE:[[:space:]]*([0-9]+)ugnot[[:space:]]*$/\1/p')"
+  total_cost="$(printf '%s\n' "$simulation" | sed -nE 's/^TOTAL TX COST:[[:space:]]*([0-9]+)ugnot[[:space:]]*$/\1/p')"
   storage_fee="$(normalize_uint "$storage_fee")" || storage_fee=""
   total_cost="$(normalize_uint "$total_cost")" || total_cost=""
   if [[ ! "$storage_fee" =~ ^[0-9]+$ || ! "$total_cost" =~ ^[0-9]+$ ]] \
-    || (( storage_fee > max_deposit || total_cost < storage_fee + gas_fee || total_cost > 1000000000000000 )); then
+    || (( storage_fee <= 0 || storage_fee > max_deposit || total_cost < storage_fee + gas_fee || total_cost > 1000000000000000 )); then
+    printf '%s\n' "$simulation" >&2
     echo "could not parse simulation storage fee and total cost; no transaction was broadcast" >&2
     exit 1
   fi
@@ -415,12 +427,10 @@ if (( latest_max_deposit != max_deposit )); then
   echo "mainnet storage-deposit limit changed; rerun simulation before deployment" >&2
   exit 1
 fi
-if (( has_storage_fee == 0 )); then
-  latest_storage_price="$(query_storage_price)" || exit 1
-  if (( latest_storage_price != live_storage_price )); then
-    echo "mainnet storage price changed; rerun simulation before deployment" >&2
-    exit 1
-  fi
+if ! latest_storage_price="$(query_storage_price)"; then exit 1; fi
+if (( latest_storage_price != live_storage_price )); then
+  echo "mainnet storage price changed; rerun simulation before deployment" >&2
+  exit 1
 fi
 if ! latest_pkg_status="$(query_package_status)"; then
   echo "fresh package-status query failed; deployment cancelled" >&2
@@ -449,12 +459,12 @@ broadcast="$(gnokey maketx addpkg \
     echo "mainnet transaction failed; inspect the RPC receipt before retrying" >&2
     exit 1
   }
-tx_hash="$(printf '%s\n' "$broadcast" | sed -nE 's/.*TX HASH:[[:space:]]*([^[:space:]]+).*/\1/p' | head -n 1)"
-if [[ -z "$tx_hash" ]]; then
-  echo "broadcast returned no transaction hash; inspect mainnet before retrying" >&2
-  exit 1
-fi
-if [[ "$broadcast" != *"OK!"* || ! "$tx_hash" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+tx_hash="$(printf '%s\n' "$broadcast" | sed -nE 's/^TX HASH:[[:space:]]*([^[:space:]]+)[[:space:]]*$/\1/p')"
+if (( $(printf '%s\n' "$broadcast" | grep -c '^OK!$') != 1 )) \
+  || printf '%s\n' "$broadcast" | grep -Eq '^(Log:|[Ee]rror:|ERROR:)' \
+  || (( $(printf '%s\n' "$broadcast" | grep -c '^TX HASH:') != 1 )) \
+  || [[ ! "$tx_hash" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+  printf '%s\n' "$broadcast" >&2
   echo "broadcast response was incomplete or its base64 transaction hash was malformed; inspect mainnet before retrying" >&2
   exit 1
 fi
