@@ -15,6 +15,7 @@ readonly PASS_FILE="secrets/keypass"
 readonly SRC_DIR="$(pwd)/realms/lotbook"
 readonly GAS_WANTED=40000000
 readonly MAX_GAS_FEE=1000000
+readonly MAX_DEPOSIT=1000000000000000
 readonly CONFIRMATION="DEPLOY LOTBOOK MAINNET PERMANENTLY"
 mode="simulate"
 if [[ $# -gt 1 ]]; then
@@ -106,6 +107,62 @@ query_package_status() {
   python3 scripts/parse_package_status.py "$RPC" "$pkgpath"
 }
 
+# Count bytes of staged regular files (including gnomod.toml) for storage-deposit estimate.
+count_staged_bytes() {
+  local total=0
+  local f
+  for f in "$stage_dir"/*; do
+    if [[ -f "$f" ]]; then
+      total=$(( total + $(wc -c < "$f") ))
+    fi
+  done
+  (( total > 0 )) || return 1
+  printf '%s' "$total"
+}
+
+# Parse and validate the live storage price per byte.
+# Handles multiline output with height: prefix and optional trailing whitespace.
+query_storage_price() {
+  local output
+  local -a lines
+  if ! output="$(gnokey query params/vm:p:storage_price -remote "$RPC" 2>&1)"; then
+    echo "failed to query storage_price; deployment cancelled" >&2
+    exit 1
+  fi
+  if ! query_response_is_valid "$output"; then
+    echo "storage_price response is malformed; deployment cancelled" >&2
+    exit 1
+  fi
+  mapfile -t lines <<< "$output"
+  if (( ${#lines[@]} == 2 )) \
+    && [[ "${lines[0]}" =~ ^height:[[:space:]]*[0-9]+$ ]] \
+    && [[ "${lines[1]}" =~ ^data:[[:space:]]*\"([0-9]{1,16})ugnot\"$ ]]; then
+    local amount="${BASH_REMATCH[1]}"
+    if (( 10#$amount > 0 && 10#$amount <= MAX_DEPOSIT )); then
+      printf '%s' "$((10#$amount))"
+      return 0
+    fi
+    echo "storage_price is outside the allowed bounds; deployment cancelled" >&2
+    return 1
+  else
+    echo "could not parse storage_price from RPC response: ${output}" >&2
+    exit 1
+  fi
+}
+
+estimate_storage_deposit() {
+  local staged_bytes="$1"
+  local storage_price="$2"
+  local max_safe=9000000000000000
+  local normalized_bytes normalized_price
+  [[ "$staged_bytes" =~ ^[0-9]{1,9}$ && "$storage_price" =~ ^[0-9]{1,16}$ ]] || return 1
+  normalized_bytes="$(normalize_uint "$staged_bytes")" || return 1
+  normalized_price="$(normalize_uint "$storage_price")" || return 1
+  (( normalized_bytes > 0 && normalized_price > 0 )) || return 1
+  (( normalized_bytes <= max_safe / normalized_price / 2 )) || return 1
+  printf '%s' "$((normalized_bytes * normalized_price * 2))"
+}
+
 package_path_exists() {
   printf '%s\n' "$1" \
     | sed -E 's/\r$//; s/[[:space:]]+$//; s/^data:[[:space:]]*//; s/^"//; s/"$//' \
@@ -177,6 +234,7 @@ cat > "$stage_dir/gnomod.toml" <<EOF
 module = "$pkgpath"
 gno = "0.9"
 EOF
+staged_bytes="$(count_staged_bytes)" || exit 1
 
 echo "Simulating mainnet addpkg for $pkgpath (no transaction will be broadcast)..."
 simulation="$(gnokey maketx addpkg \
@@ -196,7 +254,9 @@ simulation="$(gnokey maketx addpkg \
     echo "mainnet addpkg simulation failed; no transaction was broadcast" >&2
     exit 1
   }
-if [[ "$simulation" != *"OK!"* || "$simulation" != *"TX HASH:"* ]]; then
+if ! printf '%s\n' "$simulation" | grep -Fxq 'OK!' \
+  || printf '%s\n' "$simulation" | grep -Eq '^(Log:|[Ee]rror:|ERROR:)' \
+  || ! printf '%s\n' "$simulation" | grep -Eq '^TX HASH:[[:space:]]*$'; then
   echo "simulation output was incomplete; no transaction was broadcast" >&2
   exit 1
 fi
@@ -205,8 +265,8 @@ if ! printf '%s\n' "$simulation" | grep -Eq '^HEIGHT:[[:space:]]+0[[:space:]]*$'
   echo "simulation response does not prove a read-only result; no follow-up transaction sent" >&2
   exit 1
 fi
-sim_gas_wanted="$(printf '%s\n' "$simulation" | sed -nE 's/^GAS WANTED:[[:space:]]*([0-9]+).*/\1/p' | head -n 1)"
-sim_gas_used="$(printf '%s\n' "$simulation" | sed -nE 's/^GAS USED:[[:space:]]*([0-9]+).*/\1/p' | head -n 1)"
+sim_gas_wanted="$(printf '%s\n' "$simulation" | sed -nE 's/^GAS WANTED:[[:space:]]*([0-9]+)[[:space:]]*$/\1/p' | head -n 1)"
+sim_gas_used="$(printf '%s\n' "$simulation" | sed -nE 's/^GAS USED:[[:space:]]*([0-9]+)[[:space:]]*$/\1/p' | head -n 1)"
 sim_gas_wanted="$(normalize_uint "$sim_gas_wanted")" || sim_gas_wanted=""
 sim_gas_used="$(normalize_uint "$sim_gas_used")" || sim_gas_used=""
 if [[ ! "$sim_gas_wanted" =~ ^[0-9]+$ || ! "$sim_gas_used" =~ ^[0-9]+$ ]] \
@@ -225,13 +285,50 @@ fi
 
 fee_buffer=$(( (gas_fee + 9) / 10 ))
 if (( has_storage_fee == 0 )); then
-  # gnokey v1.8.1 -simulate only omits STORAGE FEE and TOTAL TX COST. Keep the
-  # live default-deposit cap as the broadcast ceiling instead of inferring a
-  # smaller deposit from the staged package bytes.
-  deposit_cap="$max_deposit"
+  # gnokey v1.8.1 -simulate only omits STORAGE FEE and TOTAL TX COST.
+  # Estimate deposit from staged bytes and the live storage price:
+  #   deposit = staged_bytes * live_storage_price * 2  (2x safety margin)
+  # Reject if the estimate exceeds the live default_deposit cap.
+  echo "Staged bytes: ${staged_bytes}"
+  live_storage_price="$(query_storage_price)" || exit 1
+  echo "Live storage price: ${live_storage_price} ugnot/byte"
+  estimated_deposit="$(estimate_storage_deposit "$staged_bytes" "$live_storage_price")" || {
+    echo "storage-deposit estimate exceeds safe bounds; deployment cancelled" >&2
+    exit 1
+  }
+  echo "Estimated storage deposit (2x margin): ${estimated_deposit} ugnot"
+  if (( estimated_deposit > max_deposit )); then
+    echo "estimated deposit ${estimated_deposit} ugnot exceeds the live default_deposit cap of ${max_deposit} ugnot; deployment cancelled" >&2
+    exit 1
+  fi
+  echo "Estimate within default_deposit cap (${max_deposit} ugnot)."
+  deposit_cap="${estimated_deposit}"
+  simulation="$(gnokey maketx addpkg \
+    -broadcast=true -pkgpath "$pkgpath" -pkgdir "$stage_dir" \
+    -gas-fee "${gas_fee}ugnot" -gas-wanted "$GAS_WANTED" \
+    -max-deposit "${deposit_cap}ugnot" -chainid "$CHAIN_ID" -remote "$RPC" \
+    -home "$KEY_HOME" -insecure-password-stdin -simulate only \
+    "$KEY_NAME" < "$PASS_FILE" 2>&1)" || {
+      printf '%s\n' "$simulation" >&2
+      echo "estimated-deposit simulation failed; no transaction was broadcast" >&2
+      exit 1
+    }
+  sim_gas_wanted="$(printf '%s\n' "$simulation" | sed -nE 's/^GAS WANTED:[[:space:]]*([0-9]+)[[:space:]]*$/\1/p' | head -n 1)"
+  sim_gas_used="$(printf '%s\n' "$simulation" | sed -nE 's/^GAS USED:[[:space:]]*([0-9]+)[[:space:]]*$/\1/p' | head -n 1)"
+  sim_gas_wanted="$(normalize_uint "$sim_gas_wanted")" || sim_gas_wanted=""
+  sim_gas_used="$(normalize_uint "$sim_gas_used")" || sim_gas_used=""
+  if ! printf '%s\n' "$simulation" | grep -Fxq 'OK!' \
+    || printf '%s\n' "$simulation" | grep -Eq '^(Log:|[Ee]rror:|ERROR:)' \
+    || ! printf '%s\n' "$simulation" | grep -Eq '^HEIGHT:[[:space:]]+0[[:space:]]*$' \
+    || ! printf '%s\n' "$simulation" | grep -Eq '^TX HASH:[[:space:]]*$' \
+    || [[ ! "$sim_gas_wanted" =~ ^[0-9]+$ || ! "$sim_gas_used" =~ ^[0-9]+$ ]] \
+    || (( sim_gas_wanted != GAS_WANTED || sim_gas_used <= 0 || sim_gas_used > sim_gas_wanted )); then
+    echo "estimated-deposit simulation did not validate the broadcast cap; no transaction was broadcast" >&2
+    exit 1
+  fi
   required_balance=$(( deposit_cap + gas_fee + fee_buffer ))
   printf '%s\n' "$simulation"
-  echo "Simulation result is valid; simulation is read-only and using live default-deposit cap of ${deposit_cap}ugnot as the max-deposit ceiling."
+  echo "Simulation result is valid; simulation is read-only and using estimated deposit of ${deposit_cap}ugnot (staged_bytes * live_storage_price * 2) as the max-deposit ceiling."
   if [[ "$balance" =~ ^[0-9]+$ ]]; then
     echo "Observed balance: ${balance}ugnot; required for broadcast with 10% fee buffer: ${required_balance}ugnot."
   else
@@ -308,14 +405,34 @@ if (( latest_gas_fee <= 0 || latest_gas_fee > MAX_GAS_FEE || latest_gas_fee != g
   echo "mainnet gas price changed or exceeds the safety ceiling; rerun simulation before deployment" >&2
   exit 1
 fi
-latest_paths="$(query_required "vm/qpaths?limit=100" "package-path" --data "$pkgpath")"
-if package_path_exists "$latest_paths"; then
-  echo "package path appeared on mainnet during review; deployment cancelled" >&2
+latest_deposit_result="$(query_required params/vm:p:default_deposit fresh-storage-deposit)"
+latest_max_deposit="$(parse_ugnot "$latest_deposit_result")" || latest_max_deposit=""
+if [[ ! "$latest_max_deposit" =~ ^[0-9]+$ ]] || (( latest_max_deposit <= 0 || latest_max_deposit > 1000000000000000 )); then
+  echo "fresh mainnet storage-deposit limit is invalid; deployment cancelled" >&2
+  exit 1
+fi
+if (( latest_max_deposit != max_deposit )); then
+  echo "mainnet storage-deposit limit changed; rerun simulation before deployment" >&2
+  exit 1
+fi
+if (( has_storage_fee == 0 )); then
+  latest_storage_price="$(query_storage_price)" || exit 1
+  if (( latest_storage_price != live_storage_price )); then
+    echo "mainnet storage price changed; rerun simulation before deployment" >&2
+    exit 1
+  fi
+fi
+if ! latest_pkg_status="$(query_package_status)"; then
+  echo "fresh package-status query failed; deployment cancelled" >&2
+  exit 1
+fi
+if [[ "$latest_pkg_status" != "absent" ]]; then
+  echo "package path status is '$latest_pkg_status' on mainnet; deployment cancelled" >&2
   exit 1
 fi
 
 # The broadcast cap is the simulated storage fee when cost markers exist, or
-# the live default-deposit cap when gnokey omitted them; never widen it.
+# the validated byte-based estimate when gnokey omitted them; never widen it.
 echo "Broadcasting one mainnet addpkg transaction..."
 broadcast="$(gnokey maketx addpkg \
   -broadcast=true \
