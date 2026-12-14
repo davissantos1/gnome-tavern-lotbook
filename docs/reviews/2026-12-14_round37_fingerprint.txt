@@ -1,0 +1,46 @@
+# Gnome executable-input fingerprint — 2026-12-14 (Round 37)
+
+Scope: `Makefile`, `README.md`, `QUALIDADE.md`, and regular files under `realms/`, `scripts/`, and `tests/` (excluding `__pycache__`).
+Algorithm: sort relative paths; hash each file with SHA-256; hash UTF-8 bytes of newline-joined `relative-path sha256` rows.
+
+Input count: 36
+Aggregate SHA-256: `a9df694fab1e01db5492b545adbd770f515c18b9947b43f77b41f5443dcce19c`
+
+## Inputs
+
+`913279f1012dc9bf47285d571d74ca099bad3f4ef9b757241fb1e90ef21cc63b`  `Makefile`
+`0d1c83e932bc3e41f300c8315223400036be17373e9da571507c94c26971423a`  `QUALIDADE.md`
+`b1a9d5e68eb53a126bf3bd0972606718d5f2216b5f2cac0251f381d1b5661c84`  `README.md`
+`cf872e358db432b8651db6996221322194c2efc91de2968d43410ccb2e29e56d`  `realms/lotbook/gnomod.toml`
+`fb1787f1d83bb3fbcfec6d68a18fe60026391b7c09db42ffdf30206c9bc18dad`  `realms/lotbook/lotbook.gno`
+`bef2cf0567cd7acae8e02953fd0b4d4255c5386e4239d45f03930b72f02ee4fc`  `realms/lotbook/lotbook_boundaries_test.gno`
+`92fb96d29f738917574abfbecc4c3fa37ebff524573f845526fe9402f16ec913`  `realms/lotbook/lotbook_limits_test.gno`
+`1ae7641fdef9e6091d9c9cbefe69b5b0ac065d81f131ab27ab58fdfab2c26daf`  `realms/lotbook/lotbook_property_test.gno`
+`e391b0466937bd25966228f3d723fe7e3e6c1ea0d1b9d69f1fe037a4c7c09708`  `realms/lotbook/lotbook_review_round21_test.gno`
+`72fd7935e2559acd5587444a895b4911f4a2459f6420ec3c88634a58cf8a9980`  `realms/lotbook/lotbook_test.gno`
+`534fae0e4d0e495677b90f6dfc0942b2a78ada37ef8182160ad6255f268804cb`  `scripts/check_commit_msg.py`
+`12b6430d752f33bd5685e74dbe8f594fe557cde78e8736e24e1bab275fe6948a`  `scripts/check_ledger.py`
+`3da6c754365bc0d86ee4a9510c702f4984e43c4f294cc06c0bdad6fe2f3c6964`  `scripts/deploy_mainnet.sh`
+`bbd40823377713c0097edc864642d302229cf3570fe7c292eeb2be1ec6666714`  `scripts/deploy_onyx.sh`
+`66ce8122e3b9df53ea6091811e547583768b4a00249afb4b659e0df009bfff55`  `scripts/dev.sh`
+`d55c3a3965402ca0256f74a98e710e618c936568e4c1aad63a5f77cd37de7ff5`  `scripts/env.sh`
+`8184fe1d2320de8bf2bf4acdec4f3d1380d4900b2a9f3d8c34aec6ed5d8d2463`  `scripts/gate_check.py`
+`01b6258a21d13b01cc50bbafde3045f7328aac8528e288f45e7dafa38a321fdb`  `scripts/gen_testnet_key.sh`
+`bbb074406b96a8972ff5b54a1bfc68a69aa373278cf1ff935290418ab9a41d7f`  `scripts/mutate_realm.py`
+`697ca1c86761f2c1f631812dfbaf8d3dc4615b489cd8235600e6808eb441943a`  `scripts/parse_package_status.py`
+`2177ce65a661bb00ed0610733ba4f288217a5fee9423e32e58fa8d1aba5bb677`  `scripts/request_faucet.sh`
+`35f51c3b65e7dcb790f7d1b2fd7b50453b69b5861693c49533ae56b95522acd4`  `scripts/setup_gitleaks_ci.sh`
+`1b114f0d3b0dc47d45617738a3d6725c43336477921e4c50206b7c8a5ac5f41a`  `scripts/setup_gno_ci.sh`
+`efe9658e28d8fe61d543c6fca44528aa407cfabe946bf04b8d015f063f9bf272`  `scripts/smoke_local.py`
+`978a059b7c5ae519cff4c5d36f57a19eb8a1ff9f7a80b8de044d8ba356b64e4d`  `scripts/test.sh`
+`1329bb216de659f320ae45d03b7837642c4b9041a3bb2b02ae9be9e5d8d382c5`  `tests/test_check_commit_msg.py`
+`4ac76ce1d3fcc3de206cb46b44d9837e1ddb3048195ddb9c3008a97fcfb14d5b`  `tests/test_check_ledger.py`
+`2962bb4acf0006989536d9088e187789f6742f6ccc65b81798b70ed47897c128`  `tests/test_gate_check.py`
+`29fd376abdd6885a5f4cc0407fd77b392794093dff2d351ea4bd5b3344fbffdc`  `tests/test_gate_check_coverage.py`
+`dc020f21340febd592ee4b77bebac178c11f276332c2de8ee9b37c425e7dcf00`  `tests/test_gate_check_extended.py`
+`a0efa173694a170bf907ab808e8d1b404376bbcfd5859ecebfe2674ed8c4ae62`  `tests/test_gate_check_mutants.py`
+`141cde30971cf7e8e5fbf10346c0941ffb58769cfa3b2f0ee709b8bd7516976f`  `tests/test_mutate_realm.py`
+`e17da5c5e992a886ec4698759fe04f07934178c658f75060e75016d0d33cee04`  `tests/test_parse_package_status.py`
+`22053205a175d95f1006bfbdd21315ae9712e8a9409782826379426f789760df`  `tests/test_readme_commands.py`
+`ae4457d2426afd0efbff8b34acaf343c5cefb67548ed91dae7d82f7c2d55cc09`  `tests/test_shell_scripts.py`
+`39e4b1465e85be07941eba06f8eb7e70a84b6d3b1b111c7b0441c5aa46764523`  `tests/test_smoke_local.py`

@@ -2,6 +2,26 @@
 
 Last reviewed: 2026-12-14
 
+## N3 mutation rerun on the current realm — Round 37 — 2026-12-14 01:30 BRT
+
+The mutation campaign recorded as "pending" after Round 36 was executed against the
+current tree. It was not cosmetic: the Round 17 snapshot hashed `lotbook.gno` as
+`8b96f9b8…`, while the current committed realm hashes `fb1787f1…` (last changed by
+`897652b`), so the older 247/256 figure described different realm content.
+
+Result: `mutants 256 valid, 247 killed, 9 survived, 30 invalid, 0 timed out, 0 errors
+-> 96.5%`, against 36 executable inputs with aggregate SHA-256
+`a9df694fab1e01db5492b545adbd770f515c18b9947b43f77b41f5443dcce19c`
+(`docs/reviews/2026-12-14_round37_fingerprint.txt`). The nine survivors are the same
+seven sites and semantic classes already triaged in rounds 15/17 (equivalent tie-break,
+increment, refund, settlement and rendering guards); no new class appeared.
+
+Verification on this tree: `make test` exited 0 (Python `Ran 270 tests ... OK` plus Gno
+`ok .`); `make lint` exited 0; `gate_check.py --full` reports 1 failure / 0 warnings,
+still only REV-08. Details: `docs/mutacao/2026-12-14-lotbook-round37.md`. No transaction,
+broadcast, publication or submission occurred, and no Claude verdict exists for this
+candidate.
+
 ## Live Onyx query verification + exact funding deficit — 2026-12-14 00:40 BRT
 
 The two new RPC queries were verified against the live public Onyx testnet RPC
