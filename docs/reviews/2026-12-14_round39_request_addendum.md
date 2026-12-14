@@ -1,3 +1,12 @@
+---
+construtor: OpenCode
+revisor: Claude
+marco: exact-candidate-round39-addendum
+data: 2026-12-14
+# Review request addendum: the reviewer verdict is still pending; this file is
+# not an approval.
+---
+
 # Round 39 addendum — the Round 36 request no longer matches the executable tree
 
 Companion to `docs/reviews/2026-12-13_claude_round36_request.md` and

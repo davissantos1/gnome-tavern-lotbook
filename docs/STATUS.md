@@ -2,6 +2,33 @@
 
 Last reviewed: 2026-12-14
 
+## Onyx read-only simulation proved the deploy path can work; mainnet simulation parser is defective — 2026-12-14 16:00 BRT
+
+Ran `gnokey maketx addpkg … -simulate only` (no broadcast) with the exact staged
+candidate against the public Onyx RPC. Exit 0, `OK!`, `HEIGHT: 0`, empty
+`TX HASH:`, `GAS USED: 29051986` under `GAS WANTED: 40000000`, fee 30,504 ugnot
+at the live `1ugnot/1000gas`. So the package compiles and executes on Onyx, and
+the 40M gas budget has ample headroom. Nothing was broadcast.
+
+Two real findings:
+
+1. The real `gnokey` v1.8.1 simulation output contains **no** `STORAGE FEE:` and
+   **no** `TOTAL TX COST:` line. `scripts/deploy_mainnet.sh` requires both, so its
+   simulation path would abort every real run with `simulation output was
+   incomplete`; its unit tests pass only because the stub fabricates those lines.
+2. `params/vm:p:storage_price` returns `100ugnot` live, so the deposit is roughly
+   staged bytes × price (20,849 × 100 = 2,084,900 ugnot; the local smoke measured
+   about 2.7M for the same realm, ratio ≈ 1.29). The default deposit cap
+   (100,000,000 ugnot) is a limit, not a charge — requiring balance ≥ fee + cap is
+   what produces the 44,000 ugnot shortfall on a 100,000,000 ugnot balance.
+
+Proposed fix, not implemented here because it is money-adjacent: query the live
+storage price, estimate the deposit from staged bytes with a documented margin,
+gate on `balance ≥ fee + estimate`, broadcast with `-max-deposit estimate`, and
+parse the markers `gnokey` really prints. It needs tests and an explicit Claude
+review (unavailable until 2026-12-15 16:00 BRT). Evidence:
+`docs/evidence_onyx_simulation_2026-12-14.md`.
+
 ## `make smoke` re-run clean; stale-node failure now reports its port — 2026-12-14 15:05 BRT
 
 First execution of the local end-to-end check recorded after the Round 36 budget
