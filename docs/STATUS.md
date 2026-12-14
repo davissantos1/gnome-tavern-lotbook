@@ -29,9 +29,11 @@ deployment evidence.
 
 Limits: Onyx support for `auth/gasprice` and `params/vm:p:default_deposit` is
 **unverified live** — the script fails closed if either query is refused, so a
-missing endpoint blocks deployment instead of broadcasting a guess. No network
-query, deployment, broadcast, publication or submission occurred in this step, and
-no Claude verdict exists for this candidate.
+missing endpoint blocks deployment instead of broadcasting a guess. This change
+alters executable inputs, so the previous 34-file fingerprint and the 247/256
+mutation result no longer describe this candidate; a mutation rerun is pending.
+No network query, deployment, broadcast, publication or submission occurred in
+this step, and no Claude verdict exists for this candidate.
 
 ## SEC-06 Fix Verification — 2026-12-13 (this session)
 
