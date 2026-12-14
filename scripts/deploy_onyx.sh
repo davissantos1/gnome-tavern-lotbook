@@ -135,7 +135,11 @@ parse_balance_result() {
     echo "$label: saldo ugnot não confirmado pela RPC; deploy cancelado" >&2
     return 1
   fi
-  printf '%s' "$((10#$amount))"
+  amount="$(normalize_uint "$amount")" || {
+    echo "$label: saldo ugnot inválido; deploy cancelado" >&2
+    return 1
+  }
+  printf '%s' "$amount"
 }
 
 # Read the live Onyx gas price unit and amount. Both fields must be present,

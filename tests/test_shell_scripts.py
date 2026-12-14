@@ -34,8 +34,23 @@ printf 'python3' >> "$STUB_LOG"; for a in "$@"; do printf ' %s' "$a" >> "$STUB_L
 if [[ "$1" == *parse_package_status.py ]]; then
   [[ -f "$1" ]] || { echo "missing parser script: $1" >&2; exit 2; }
   if [[ -n "${STUB_PKG_STDERR:-}" ]]; then printf '%s\\n' "$STUB_PKG_STDERR" >&2; fi
-  if [[ -n "${STUB_PKG_STATUS:-}" ]]; then printf '%s\\n' "$STUB_PKG_STATUS"; fi
-  exit "${STUB_PKG_RC:-0}"
+  count_file="$STUB_LOG.pkgstatus-count"
+  count=0; [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"
+  count=$((count + 1)); printf '%s' "$count" > "$count_file"
+  status="${STUB_PKG_STATUS:-}"
+  if [[ -n "${STUB_PKG_STATUS_SEQUENCE:-}" ]]; then
+    IFS='|' read -r -a statuses <<< "$STUB_PKG_STATUS_SEQUENCE"
+    index=$((count - 1)); (( index < ${#statuses[@]} )) || index=$((${#statuses[@]} - 1))
+    status="${statuses[$index]}"
+  fi
+  rc="${STUB_PKG_RC:-0}"
+  if [[ -n "${STUB_PKG_RC_SEQUENCE:-}" ]]; then
+    IFS='|' read -r -a rcs <<< "$STUB_PKG_RC_SEQUENCE"
+    index=$((count - 1)); (( index < ${#rcs[@]} )) || index=$((${#rcs[@]} - 1))
+    rc="${rcs[$index]}"
+  fi
+  [[ -z "$status" ]] || printf '%s\\n' "$status"
+  exit "$rc"
 fi
 exec "$REAL_PYTHON" "$@"
 """
@@ -155,10 +170,19 @@ class ShellScriptTests(unittest.TestCase):
         self.stub(
             "gnokey",
             'printf "gnokey" >> "$STUB_LOG"; { for a in "$@"; do printf " %s" "$a"; done; printf "\\n"; } >> "$STUB_LOG"\n'
+            'sequence_response() { local sequence="$1" count_file="$2" fallback="$3" rc_sequence="$4" fallback_rc="$5" count=0 index; '
+            'SEQUENCE_RC="$fallback_rc"; '
+            '[[ -z "$sequence" && -z "$rc_sequence" ]] && { printf "%b" "$fallback"; return; }; '
+            '[[ ! -f "$count_file" ]] || count="$(cat "$count_file")"; count=$((count + 1)); '
+            'printf "%s" "$count" > "$count_file"; IFS="|" read -r -a responses <<< "$sequence"; '
+            'index=$((count - 1)); '
+            'if (( ${#responses[@]} > 0 )); then (( index < ${#responses[@]} )) || index=$((${#responses[@]} - 1)); printf "%b" "${responses[$index]}"; else printf "%b" "$fallback"; fi; '
+            'if [[ -n "$rc_sequence" ]]; then IFS="|" read -r -a rcs <<< "$rc_sequence"; (( index < ${#rcs[@]} )) || index=$((${#rcs[@]} - 1)); SEQUENCE_RC="${rcs[$index]}"; fi; }\n'
             'if [[ "$1" == "query" ]]; then\n'
             '  case "$2" in\n'
-            f'    auth/gasprice) printf \'%s\' {gas_price_arg}; exit 0 ;;\n'
-            f'    params/vm:p:default_deposit) printf \'%s\' {deposit_arg}; exit 0 ;;\n'
+            f'    auth/gasprice) sequence_response "${{STUB_GAS_PRICE_SEQUENCE:-}}" "$STUB_LOG.gas-count" {gas_price_arg} "${{STUB_GAS_PRICE_RC_SEQUENCE:-}}" 0; exit "$SEQUENCE_RC" ;;\n'
+            f'    params/vm:p:default_deposit) sequence_response "${{STUB_DEPOSIT_SEQUENCE:-}}" "$STUB_LOG.deposit-count" {deposit_arg} "${{STUB_DEPOSIT_RC_SEQUENCE:-}}" 0; exit "$SEQUENCE_RC" ;;\n'
+            f'    bank/balances/*) sequence_response "${{STUB_BALANCE_SEQUENCE:-}}" "$STUB_LOG.balance-count" {shlex.quote(balance_output + chr(10))} "${{STUB_BALANCE_RC_SEQUENCE:-}}" {balance_rc}; exit "$SEQUENCE_RC" ;;\n'
             '  esac\n'
             f"  printf '%s\\n' '{balance_output}'\n"
             f"  exit {balance_rc}\n"
@@ -205,10 +229,13 @@ class ShellScriptTests(unittest.TestCase):
         r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         calls = [ln for ln in self.log_lines() if "parse_package_status.py" in ln]
-        self.assertEqual(len(calls), 1, self.log_lines())
+        self.assertEqual(len(calls), 2, self.log_lines())
         self.assertIn("scripts/parse_package_status.py", calls[0])
         self.assertIn("https://rpc.onyx.testnets.gno.land:443", calls[0])
         self.assertIn(f"gno.land/r/{VALID_ADDR}/lotbook", calls[0])
+        for call in calls[1:]:
+            self.assertIn("https://rpc.onyx.testnets.gno.land:443", call)
+            self.assertIn(f"gno.land/r/{VALID_ADDR}/lotbook", call)
 
     def test_deploy_refuses_non_absent_package_status(self):
         for status in ("live", "inert", "unknown", ""):
@@ -398,6 +425,96 @@ class ShellScriptTests(unittest.TestCase):
         r = self.run_script("deploy_onyx.sh", stdin="DEPLOY LOTBOOK ONYX\n")
         self.assertEqual(r.returncode, 1)
         self.assertIn("preço de gas", r.stderr)
+        self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_refuses_balance_drop_after_confirmation(self):
+        self.prepare_deploy()
+        r = self.run_script(
+            "deploy_onyx.sh",
+            stdin="DEPLOY LOTBOOK ONYX\n",
+            STUB_BALANCE_SEQUENCE='height: 0\\ndata: "5000000ugnot"|height: 0\\ndata: "1000ugnot"',
+        )
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("saldo abaixo do mínimo", r.stderr)
+        self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_refuses_live_deposit_increase_after_confirmation(self):
+        self.prepare_deploy()
+        r = self.run_script(
+            "deploy_onyx.sh",
+            stdin="DEPLOY LOTBOOK ONYX\n",
+            STUB_DEPOSIT_SEQUENCE='height: 0\\ndata: "4000000ugnot"|height: 0\\ndata: "6000000ugnot"',
+        )
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("storage-deposit", r.stderr)
+        self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_refuses_package_path_occupied_after_confirmation(self):
+        self.prepare_deploy()
+        r = self.run_script(
+            "deploy_onyx.sh",
+            stdin="DEPLOY LOTBOOK ONYX\n",
+            STUB_PKG_STATUS_SEQUENCE="absent|live",
+        )
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("package path status is 'live'", r.stderr)
+        self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_rejects_oversized_balance(self):
+        self.prepare_deploy(balance_output='height: 0\ndata: "99999999999999999ugnot"')
+        r = self.run_script("deploy_onyx.sh")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("saldo ugnot inválido", r.stderr)
+        self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_refuses_fresh_query_failures(self):
+        cases = (
+            ("STUB_BALANCE_RC_SEQUENCE", "0|1", "consulta de saldo antes do broadcast falhou"),
+            ("STUB_DEPOSIT_RC_SEQUENCE", "0|1", "consulta de storage-deposit antes do broadcast falhou"),
+            ("STUB_GAS_PRICE_RC_SEQUENCE", "0|1", "consulta de gas-price antes do broadcast falhou"),
+            ("STUB_PKG_RC_SEQUENCE", "0|1", "consulta de status do pacote falhou"),
+        )
+        for variable, sequence, message in cases:
+            with self.subTest(variable=variable):
+                self.stub_log.write_text("", encoding="utf-8")
+                self.prepare_deploy()
+                r = self.run_script(
+                    "deploy_onyx.sh",
+                    stdin="DEPLOY LOTBOOK ONYX\n",
+                    **{variable: sequence},
+                )
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn(message, r.stderr)
+                self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_refuses_malformed_fresh_balance_and_deposit(self):
+        cases = (
+            ("STUB_BALANCE_SEQUENCE", 'height: 0\\ndata: ""|height: 0\\ndata: "not-a-balance"', "saldo ugnot não confirmado"),
+            ("STUB_DEPOSIT_SEQUENCE", 'height: 0\\ndata: "4000000ugnot"|height: 0\\ndata: "0ugnot"', "depósito padrão inválido"),
+            ("STUB_DEPOSIT_SEQUENCE", 'height: 0\\ndata: "4000000ugnot"|height: 0\\ndata: "99999999999999999ugnot"', "depósito padrão inválido"),
+        )
+        for variable, sequence, message in cases:
+            with self.subTest(variable=variable, sequence=sequence):
+                self.stub_log.write_text("", encoding="utf-8")
+                self.prepare_deploy()
+                r = self.run_script(
+                    "deploy_onyx.sh",
+                    stdin="DEPLOY LOTBOOK ONYX\n",
+                    **{variable: sequence},
+                )
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn(message, r.stderr)
+                self.assertEqual(self._onyx_broadcast_lines(), [])
+
+    def test_deploy_onyx_refuses_malformed_fresh_gas_price(self):
+        self.prepare_deploy()
+        r = self.run_script(
+            "deploy_onyx.sh",
+            stdin="DEPLOY LOTBOOK ONYX\n",
+            STUB_GAS_PRICE_SEQUENCE='height: 0\\ndata: {"gas":"1000","price":"1ugnot"}|height: 0\\ndata: {"gas":"1000"}',
+        )
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("could not parse live gas price", r.stderr)
         self.assertEqual(self._onyx_broadcast_lines(), [])
 
     def test_setup_gno_ci_reuses_exact_pinned_install_without_network_or_deletion(self):

@@ -2,7 +2,36 @@
 
 Last reviewed: 2026-12-14
 
-## Onyx read-only simulation proved the deploy path can work; mainnet simulation parser is defective — 2026-12-14 16:00 BRT
+## Round 41 Onyx technical review passed — 2026-12-14 15:56 BRT
+
+Muse Round 40 returned FAIL on missing failure-path regressions and an oversized
+balance accepted by `parse_balance_result`. The balance parser now applies the same
+16-digit bound as the deposit parser. Onyx regressions now cover a fresh balance
+drop, changed deposit, occupied exact path, failed fresh queries for balance,
+deposit, gas price and package status, malformed fresh balance/deposit/gas data,
+and oversized balances. The package-path test checks both RPC calls use the exact
+same RPC and path. Triage and findings are in
+`docs/reviews/2026-12-14_muse_round40_review.md`.
+
+Verification on the candidate: `python3 -m unittest tests.test_shell_scripts`
+passed 75 tests; `make test` passed 279 Python tests and the Gno suite; `make lint`
+and `git diff --check` passed. `python3 scripts/gate_check.py --full` reports one
+failure: the pre-existing high-severity REV-08; all other gate checks pass. Muse
+Round 41 returned **PASS** for the reviewed pre-broadcast gates and regression
+coverage, with no confirmed defects. Muse could not recompute hashes with shell
+disabled; Codex independently verified both recorded SHA-256 values against the
+candidate files after review. Report: `docs/reviews/2026-12-14_muse_round41_review.md`.
+This is a technical code-review PASS only, not release approval. No network query,
+deployment, transaction, publication or submission occurred.
+
+The separate Onyx simulation/mainnet-parser report below is timestamped 16:00 BRT,
+which is later than this update (15:56 BRT); its claims remain unverified here.
+
+## Reported Onyx read-only simulation and mainnet parser finding — timestamp 16:00 BRT, pending verification
+
+This section's timestamp is in the future relative to the 15:56 BRT Round 41
+update above. Treat its simulation evidence and mainnet parser claim as pending
+verification; do not use it as established status yet.
 
 Ran `gnokey maketx addpkg … -simulate only` (no broadcast) with the exact staged
 candidate against the public Onyx RPC. Exit 0, `OK!`, `HEIGHT: 0`, empty
@@ -25,8 +54,8 @@ Two real findings:
 Proposed fix, not implemented here because it is money-adjacent: query the live
 storage price, estimate the deposit from staged bytes with a documented margin,
 gate on `balance ≥ fee + estimate`, broadcast with `-max-deposit estimate`, and
-parse the markers `gnokey` really prints. It needs tests and an explicit Claude
-review (unavailable until 2026-12-15 16:00 BRT). Evidence:
+parse the markers `gnokey` really prints. It needs tests and an exact-candidate
+adversarial Muse review. Evidence:
 `docs/evidence_onyx_simulation_2026-12-14.md`.
 
 ## `make smoke` re-run clean; stale-node failure now reports its port — 2026-12-14 15:05 BRT
