@@ -6,7 +6,8 @@ Last reviewed: 2026-12-14
 
 Committed candidate `121f6dd` (CI shipping gate with exact-SHA/branch binding,
 conclusion allowlist, protected-branch deletion denial, review metadata fixes).
-Local evidence: `python3 -m unittest tests.test_ci_status tests.test_pre_push_ci tests.test_ci_ship_config tests.test_gate_check_coverage` passed 63 focused CI/gate tests; `make test` passed 346 Python tests plus the Gno realm suite; `make lint`, `make security`, and `git diff --check` passed; static
+Local evidence: `python3 -m unittest tests.test_ci_status tests.test_pre_push_ci tests.test_ci_ship_config tests.test_gate_check_coverage` passed 63 focused CI/gate tests;
+`make test` passed 346 Python tests plus the Gno realm suite; `make lint`, `make security`, and `git diff --check` passed. Static gate evidence follows.
 `python3 scripts/gate_check.py --root . --full` reports 1 failure (REV-08 only)
 and 1 warning (no remote CI runs).
 
@@ -97,11 +98,11 @@ could accept the previous main SHA, and whitespace-only `CI_OVERRIDE`. All three
 were reproduced by tests before the fixes; 58 focused CI/gate tests now pass.
 The implementation pushes the captured SHA to both refs, checks the same SHA
 on the base branch, and requires a nonempty trimmed override reason. Review and
-triage: `docs/reviews/2026-12-14_muse_round44_ci_review.md`. A fresh
-Round 45 exact-candidate cold review is pending. The full N3 gate has all local
-checks green, one failure (REV-08 and review-record recognition), and one
-warning (GitHub has no CI result for this candidate). No push or deployment
-occurred.
+triage: `docs/reviews/2026-12-14_muse_round44_ci_review.md`. The Round 46
+exact-candidate cold review is recorded above. An earlier full N3 run reported
+REV-08, review metadata, STATUS evidence, a mutation timeout, and no remote CI;
+the static gate subsequently reported REV-08 only. The latest full mutation
+campaign is being rerun separately. No push or deployment occurred.
 
 ## Round 41 Onyx technical review passed — 2026-12-14 15:56 BRT
 
