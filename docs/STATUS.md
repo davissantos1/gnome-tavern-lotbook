@@ -6,10 +6,7 @@ Last reviewed: 2026-12-14
 
 Committed candidate `121f6dd` (CI shipping gate with exact-SHA/branch binding,
 conclusion allowlist, protected-branch deletion denial, review metadata fixes).
-Local evidence: 63 focused CI/gate tests passed via
-`python3 -m unittest tests.test_ci_status tests.test_pre_push_ci tests.test_ci_ship_config tests.test_gate_check_coverage`;
-`make test` passed 346 Python tests plus the Gno realm suite; `make lint`,
-`make security`, and `git diff --check` passed; static
+Local evidence: `python3 -m unittest tests.test_ci_status tests.test_pre_push_ci tests.test_ci_ship_config tests.test_gate_check_coverage` passed 63 focused CI/gate tests; `make test` passed 346 Python tests plus the Gno realm suite; `make lint`, `make security`, and `git diff --check` passed; static
 `python3 scripts/gate_check.py --root . --full` reports 1 failure (REV-08 only)
 and 1 warning (no remote CI runs).
 
