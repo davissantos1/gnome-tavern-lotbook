@@ -301,6 +301,21 @@ def run_make(root: Path, level: str) -> list[Result]:
     return out
 
 
+def check_remote_ci(root: Path) -> Result:
+    """Require a green GitHub Actions result on main when it can be queried."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        return Result("CI-remoto", "CI remoto verde", "PASS", "skipped inside GitHub Actions")
+    script = root / "scripts" / "ci_status.py"
+    if not script.exists():
+        return Result("CI-remoto", "CI remoto verde", "WARN", "scripts/ci_status.py missing")
+    code, out = sh([sys.executable, str(script), "--branch", "main"], root, timeout=120)
+    if code == 0:
+        return Result("CI-remoto", "CI remoto verde", "PASS", out)
+    if code == 1:
+        return Result("CI-remoto", "CI remoto verde", "FAIL", out)
+    return Result("CI-remoto", "CI remoto verde", "WARN", out or "no GitHub result")
+
+
 def git_files(root: Path, args: list[str]) -> list[str]:
     code, out = sh(["git"] + args, root)
     return [l for l in out.splitlines() if l] if code == 0 else []
@@ -323,6 +338,8 @@ def collect(root: Path, mode: str, run: bool) -> tuple[str | None, list[Result]]
         res.append(check_secrets(root, level, staged=False))
         return level, res
     res += check_git(root)
+    if (root / ".git").exists() and not is_subproject(root):
+        res.append(check_remote_ci(root))
     res += check_files(root, level)
     res.append(check_secrets(root, level, staged=False))
     if at_least(level, "N1"):

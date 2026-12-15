@@ -1,7 +1,7 @@
 # Common entry points. Fill in per-language commands.
 .DEFAULT_GOAL := help
 
-.PHONY: help smoke setup test lint fmt audit security secrets sbom mutation review dossie juiz gate gate-report review-pack hooks ci eval
+.PHONY: help smoke setup test lint fmt audit security secrets sbom mutation review dossie juiz gate gate-report review-pack hooks ci ci-status ship eval
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-10s %s\n", $$1, $$2}'
@@ -20,6 +20,7 @@ lint: ## Run linters / type checks
 	bash -n scripts/deploy_mainnet.sh
 	bash -n scripts/setup_gno_ci.sh
 	bash -n scripts/setup_gitleaks_ci.sh
+	bash -n scripts/ship.sh
 	bash -ec 'source scripts/env.sh; gno fmt -diff realms/lotbook/*.gno'
 
 fmt: ## Auto-format the code
@@ -70,4 +71,10 @@ review-pack: ## Print what a reviewer needs (see also: make review)
 hooks: ## Install git hooks (pre-commit + pre-push gate)
 	pre-commit install --hook-type pre-commit --hook-type pre-push
 
-ci: lint test security ## What CI runs
+ci: lint test security mutation ## Local checks mirrored by GitHub CI
+
+ci-status: ## Show GitHub CI result for HEAD
+	python3 scripts/ci_status.py
+
+ship: ## Push to main only after CI passes on ci/<sha>
+	./scripts/ship.sh

@@ -1,6 +1,6 @@
 # Official rules summary — Gnome Tavern Hackathon
 
-**Source:** official DoraHacks event page, checked read-only in the browser on 2026-12-13: <https://dorahacks.io/hackathon/gnome-tavern/detail>. The December 11 update still requires mainnet deployment; the final deadline remains December 18, 2026 at 01:00 UTC. The second and final GNOT screening cutoff remains December 16, 2026 at 01:00 UTC, with the batch due by 13:00 UTC. The page was accessible at verification; recheck immediately before release because the organizer may change dates or awards.
+**Sources:** official DoraHacks event page, checked read-only in the browser on 2026-12-13: <https://dorahacks.io/hackathon/gnome-tavern/detail>; official Gno.land account update from 2026-12-14, `Gnome Tavern: Mainnet GPAS and Testnet Status Update`: <https://x.com/_gnoland>. The final deadline remains December 18, 2026 at 01:00 UTC. The second and final GNOT screening cutoff remains December 16, 2026 at 01:00 UTC, with the batch due by 13:00 UTC. Recheck immediately before release because the organizer may change dates, awards or eligibility.
 
 **Organizer:** GnoLand (BVI) Limited. DoraHacks hosts the event but is not its sponsor. This is a global, online hackathon with no required theme.
 
@@ -16,6 +16,22 @@
 | Winners announced and contacted for KYC | 2026-12-21 | same date |
 | KYC deadline for winners | 2026-12-22 | same date |
 | Prize payments | 2026-12-23 to 2026-12-24 | same dates |
+
+## December 14 eligibility and GPAS update
+
+The official Gno.land update says all parked mainnet packages were expected to
+be published on December 14, and that packages passing mainnet GPAS would be
+published automatically starting December 15. It says a build that did not
+receive GNOT was not selected for the next review and would not be eligible for
+prizes. The same update still lists a second GNOT batch cutoff on December 16 at
+01:00 UTC and final distribution by 13:00 UTC. Because these statements leave an
+eligibility question for an improved/new BUIDL, do not infer that a live Onyx
+package alone restores prize eligibility. The owner must verify the build's
+selection/GPAS state in DoraHacks and ask the organizer if the status is unclear.
+
+The update also says no approval request is needed for a mainnet package that
+passes GPAS, and that a deployed build's mainnet URL and realm/package path must
+be added at the top of its DoraHacks Details before the deadline.
 
 ## Submission requirements
 

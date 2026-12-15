@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'ci/**']
   pull_request:
 
 concurrency:
@@ -34,11 +34,8 @@ jobs:
       - name: Setup
         run: make setup
 
-      - name: Lint
-        run: make lint
-
-      - name: Test
-        run: make test
+      - name: Local CI checks (lint, tests, security, mutation)
+        run: make ci
 
       - name: Quality gate (level from QUALIDADE.md)
         run: python3 scripts/gate_check.py --full

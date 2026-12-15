@@ -2,34 +2,90 @@
 
 Last reviewed: 2026-12-14
 
-## Round 42 deploy-gate hardening — 2026-12-14 18:45 BRT
+## Round 43 deploy-gate hardening — 2026-12-14
 
-Agy Round 41 found four deploy-path blockers: Onyx storage-price parsing accepted
-malformed envelopes; Onyx asked the owner to confirm before seeing the exact-cap
-simulation; simulation validation did not bind `GAS WANTED` to the configured cap
-or bound `GAS USED`; and a same-name duplicate test silently shadowed coverage.
+Agy Round 42 returned **FAIL** on the preceding candidate and flagged a missing
+review fingerprint as well as deploy-path defects. The actionable script and
+test findings are addressed in this worktree: mainnet now obtains and rechecks a
+live storage price even when simulation cost markers exist; zero storage fees and
+ambiguous or malformed simulation/receipt markers fail closed; the markerless
+mainnet path validates its second simulation and keeps its exact estimated deposit
+cap; and Onyx validates unique success, height, gas and receipt markers. Added
+regressions cover changed mainnet price/deposit parameters, a failed second
+simulation, both simulation caps, ambiguous Onyx receipts, and missing/empty GNO
+environment values. README deployment-cost text is current.
 
-The current worktree now requires the exact two-line `height`/`data` storage-price
-response on Onyx, simulates the exact estimated deposit before confirmation, and
-requires an isolated `OK!`, height zero, empty simulation hash, exact configured
-`GAS WANTED`, and positive `GAS USED` no greater than the wanted cap on both
-networks. The mainnet first simulation now rejects error output and requires exact
-success markers; the estimated-deposit simulation has equivalent gas/output
-checks. Duplicate test definitions were removed, and the surviving staged-byte
-regression checks the exact source plus manifest byte count.
+Verification on 2026-12-14: `python3 -m unittest tests.test_shell_scripts
+tests.test_smoke_local` passed **117 tests**; `make test` passed **314 Python tests**
+and the Gno realm suite; `bash -n scripts/deploy_onyx.sh scripts/deploy_mainnet.sh`,
+`python3 -m py_compile scripts/smoke_local.py tests/test_shell_scripts.py
+tests/test_smoke_local.py`, and `git diff --check` passed. The full N3 command
+`TMPDIR=/tmp SEMGREP_SEND_METRICS=off python3 scripts/gate_check.py --full --run`
+passed `make test`, `make lint`, `make security`, and `make mutation`; that run
+reported REV-08 and a missing STATUS evidence marker. After repairing the STATUS
+line, `python3 scripts/gate_check.py --full --json` passed every static check
+except REV-08. The Round 43 cold Muse code review returned PASS after quota reset. Muse could
+not run shell commands and marked exact-candidate binding unverified; Codex then
+verified all 18 hashes in the request fingerprint with `sha256sum -c` (exit 0).
+Muse found no confirmed defect. Three nonblocking hardening notes and the review
+record are documented below. The full pre-release security audit remains NO-GO
+because the owner confirmed that the exposed deploy credential is not rotated.
 
-TDD evidence: targeted regressions were observed failing before their script fixes.
-`python3 -m unittest tests.test_shell_scripts` passed **99 tests** on 2026-12-14.
-`bash -n scripts/deploy_onyx.sh scripts/deploy_mainnet.sh` and `git diff --check` passed on 2026-12-14.
-`TMPDIR=/tmp SEMGREP_SEND_METRICS=off python3 scripts/gate_check.py --full --run` passed `make test`, `make lint`, `make security`, and `make mutation` on 2026-12-14; the full gate still reports exactly one failure, the external release blocker REV-08.
-A fresh Agy Round 42 review of this exact candidate has been requested and is pending; cold Muse exact-candidate review and independent pre-release security audit also remain required.
-No wallet was accessed and no network deployment, broadcast, publication, or submission occurred.
-
-This code review does not close REV-08. Deployment remains blocked pending an
-owner-controlled, rotated credential and sufficient funding, plus the official
-contest's live Onyx/mainnet deployment and release artifacts. The remote is still
-private and the demo video is not published; Davi owns wallet signing and any
+This verification pass only read project files and hashes and ran local gate
+checks; it made no RPC request, transaction, deployment, publication or
+submission. REV-08 remains open pending credential replacement, funding, official
+Onyx and mainnet deployment evidence, and release artifacts. The repository
+remains private and the demo is not published; Davi owns wallet signing and any
 public release or submission.
+
+## Current organizer gate — checked 2026-12-14
+
+The official Gno.land account update says builds that did not receive GNOT were
+not selected for the next review and are not eligible for prizes; it also lists
+the second batch cutoff at 2026-12-16 01:00 UTC. Davi's funding and GPAS-selection
+status for this build is unconfirmed. See `REGRAS_OFICIAIS.md`; do not claim prize
+eligibility until the owner verifies DoraHacks status or receives organizer
+clarification.
+
+## Remote CI shipping gate — checked 2026-12-14
+
+The initial read found no `ship`/`ci-status` targets, no remote-CI check in the
+gate, and no workflow triggers for `ci/**`. Added `scripts/ci_status.py`,
+`scripts/pre_push_ci.py`, and `scripts/ship.sh`; Makefile targets; a direct-main
+pre-push guard in `.pre-commit-config.yaml`; a gate check for latest CI on main;
+and `ci/**` triggers in both workflows. `ship.sh` requires a clean working tree,
+runs `make ci` and the push gate, pushes to `ci/<sha>`, waits for green CI before
+updating main, then checks CI on main. No push or hook installation has occurred.
+
+Verification on 2026-12-14: `python3 -m unittest tests.test_ci_status
+tests.test_pre_push_ci tests.test_ci_ship_config
+tests.test_gate_check_coverage` passed **54 tests**; `make lint`,
+`HOME=/tmp/gnome-sec-home SEMGREP_SEND_METRICS=off make security`,
+`pre-commit validate-config`, and `git diff --check` passed. The full command
+`TMPDIR=/tmp SEMGREP_SEND_METRICS=off python3 scripts/gate_check.py --full --run`
+passed `make test`, `make lint`, `make security`, and `make mutation`; its only
+failure is REV-08 and its only warning is `CI remoto: no CI runs found`.
+
+The last successful read-only remote check found `origin/main` at
+`9164aae6c6d2ecc32205eacb64c1c5aba41507ef`, while local `main` is 51 commits
+ahead; `gh run list --branch main` returned no runs. Later DNS/API attempts
+failed, and no push was made. The candidate therefore has no verified remote CI
+result and is not synchronized. REV-08, the compromised wallet, and unconfirmed
+GNOT/GPAS eligibility remain release blockers.
+
+### Round 44 cold review findings and regression fixes
+
+Muse Round 44 returned **FAIL** on three confirmed CI-gate defects: mutable
+`HEAD` push refspecs after waiting on a captured SHA, a post-main CI check that
+could accept the previous main SHA, and whitespace-only `CI_OVERRIDE`. All three
+were reproduced by tests before the fixes; 58 focused CI/gate tests now pass.
+The implementation pushes the captured SHA to both refs, checks the same SHA
+on the base branch, and requires a nonempty trimmed override reason. Review and
+triage: `docs/reviews/2026-12-14_muse_round44_ci_review.md`. A fresh
+Round 45 exact-candidate cold review is pending. The full N3 gate has all local
+checks green, one failure (REV-08 and review-record recognition), and one
+warning (GitHub has no CI result for this candidate). No push or deployment
+occurred.
 
 ## Round 41 Onyx technical review passed — 2026-12-14 15:56 BRT
 
@@ -422,3 +478,41 @@ hashes, and the fresh 36-input fingerprint
 (`docs/reviews/2026-12-14_round39_fingerprint.txt`). Realm, Gno tests, deploy shell
 scripts and Makefile are unchanged since Round 36. `make test` (272 Python + Gno) and
 `make lint` pass on this tree. Claude quota still exhausted; no verdict exists.
+
+## Round 43 Muse exact-candidate code review — 2026-12-14 20:01 BRT
+
+Muse returned **PASS (code)** after quota reset. Its shell was disabled, so it
+marked exact hash binding unverified. Codex then ran
+`tail -n +4 docs/reviews/2026-12-14_muse_round43_fingerprint.txt | sha256sum -c -`;
+all 18 hashes matched (exit 0). Muse found no confirmed defect across deploy
+fee/deposit limits, simulation and receipt parsing, fresh pre-broadcast checks,
+mode separation, package-status parser robustness, and the Lotbook spec. Three
+nonblocking notes remain: `parse_package_status.py` has no standalone RPC-host
+allowlist though the deploy call sites use fixed constants; shell integration
+tests stub the parser and parser unit tests run separately; generic CLI query
+parsers accept extra lines, a Byzantine-RPC concern already outside the threat
+model. Report/request/fingerprint are in `docs/reviews/2026-12-14_muse_round43_*`.
+This is a source-code review only; it does not clear the open credential
+incident, owner security audit finding, funding/eligibility checks, REV-08,
+or any deployment/publication gate. No wallet, RPC, broadcast, deployment or
+submission was used for this review.
+
+Round 45 also found an unbound pre-main branch check and unknown completed CI
+conclusions treated as green. The pre-main wait now requires the exact `ci/<sha>`
+branch, results are filtered locally on `headBranch`, and only `success`,
+`skipped`, and `neutral` are green. The same update denies protected-branch
+deletion and strengthens the no-mutable-HEAD regression test. After these fixes,
+63 CI/gate tests, `make lint`, `make security`, pre-commit config validation,
+and `git diff --check` passed. The refreshed 14-file Round 45 fingerprint passes
+local `sha256sum -c`. A fresh independent review and full N3 run remain pending.
+
+A fresh Muse contents-only cold review returned **PASS** for the updated CI
+shipping implementation. Its exact hash verification was unavailable due to
+shell-disabled review; Codex verified all 14 fingerprint entries locally. The
+pre-commit 4.6.2 source confirms the hook receives `PRE_COMMIT_REMOTE_BRANCH`
+and `PRE_COMMIT_TO_REF` one ref at a time, and a real
+`pre-commit run ci-must-be-green --hook-stage pre-push --all-files` invocation passed.
+Protected-branch deletion remains denied even with override (regression
+test). This PASS covers the CI shipping code only; REV-08 remains open and the
+full N3 rerun, remote CI, owner wallet/eligibility gates, and deployment are
+still outstanding.

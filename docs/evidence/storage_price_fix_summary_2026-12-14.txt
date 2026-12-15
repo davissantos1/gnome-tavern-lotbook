@@ -1,10 +1,14 @@
-RESULTADO: Implemented conservative live storage-deposit estimate in deploy_onyx.sh and deploy_mainnet.sh for gnokey v1.8.1 simulation format.
+Interim storage-price fix summary. Superseded by the Round 43 entry in docs/STATUS.md.
 
-Changes:
-- deploy_onyx.sh: Added count_staged_bytes(), query_storage_price(), estimate_storage_deposit() with 2x safety margin and overflow bounds. Estimates deposit as staged_bytes * live_storage_price * 2. Rejects if estimate exceeds live default_deposit cap. Uses estimate as -max-deposit. Rechecks storage_price and default_deposit before broadcast, aborts if changed. Requires balance for gas_fee + estimated_deposit.
+The Round 42 Agy review returned FAIL; findings and regressions are archived in
+docs/reviews/2026-12-14_agy_round42_findings.md. Triage added fresh storage-price
+checks to both mainnet simulation formats, strict receipt validation, and
+regressions for deposit changes and second-simulation failures. The Onyx deploy
+receipt parser and smoke helper environment defaults were hardened, and README
+funding-threshold wording was corrected.
 
-- deploy_mainnet.sh: Same functions added. For simulations with cost markers (STORAGE FEE/TOTAL TX COST), uses parsed values bounded by fresh cap. For simulations without markers (gnokey v1.8.1), queries storage_price, estimates deposit, runs second simulation to validate, rechecks storage_price before broadcast.
-
-- tests/test_shell_scripts.py: Added prepare_deploy_with_storage_price() and prepare_mainnet_deploy_with_storage_price() helpers. Added regression tests for calculation, insufficient balance, malformed/zero/oversized storage price, estimate over cap, storage price changes before broadcast, and marker-present compatibility.
-
-All 300 tests pass (41 subtests).
+Current evidence: python3 -m unittest tests.test_shell_scripts tests.test_smoke_local
+passed 117 tests. `make test` passed 314 Python tests and the Gno realm suite.
+The full N3 gate passed `make test`, `make lint`, `make security`, and `make
+mutation`, but still fails REV-08 and the STATUS evidence check. No release or
+deployment is claimed by this file.
