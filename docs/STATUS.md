@@ -16,7 +16,12 @@ no confirmed defects; report at `docs/reviews/2026-12-14_muse_round46_review.md`
 Muse had shell disabled, so exact binding is unverified by Muse; all 14 entries
 in `docs/reviews/2026-12-14_muse_round46_fingerprint.txt` passed `sha256sum -c`
 locally (exit 0). Four nonblocking hardening notes are recorded in the report.
-REV-08, remote green CI, owner wallet/eligibility, and deployment remain open.
+Mutation result on the same realm sources: `TMPDIR=/dev/shm make mutation` exited
+0 with 258 valid, 249 killed, 9 survived, 30 invalid, and zero timeout/errors
+(96.5%). Exact input hashes: `docs/mutacao/2026-12-14-lotbook-round38.md`.
+The latest static N3 gate reports REV-08 as its only failure and no GitHub CI
+result as a warning. Remote green CI, owner wallet/eligibility, and deployment
+remain open.
 No push, deploy, broadcast, publication, or submission occurred.
 
 ## Round 43 deploy-gate hardening — 2026-12-14
@@ -101,8 +106,8 @@ on the base branch, and requires a nonempty trimmed override reason. Review and
 triage: `docs/reviews/2026-12-14_muse_round44_ci_review.md`. The Round 46
 exact-candidate cold review is recorded above. An earlier full N3 run reported
 REV-08, review metadata, STATUS evidence, a mutation timeout, and no remote CI;
-the static gate subsequently reported REV-08 only. The latest full mutation
-campaign is being rerun separately. No push or deployment occurred.
+the static gate subsequently reported REV-08 only. Mutation later completed
+successfully; see Round 38 evidence above. No push or deployment occurred.
 
 ## Round 41 Onyx technical review passed — 2026-12-14 15:56 BRT
 
