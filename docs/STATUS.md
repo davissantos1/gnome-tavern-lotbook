@@ -1,6 +1,234 @@
 # Lotbook status
 
-Last reviewed: 2026-12-14
+Last reviewed: 2026-12-15
+
+## 2026-12-15 continuation — N3 gate and organizer cutoff
+
+After adding valid reviewer metadata to the Round63/64 evidence files, the
+integrated N3 command `TMPDIR=/dev/shm SEMGREP_SEND_METRICS=off python3 -u
+scripts/gate_check.py --root . --full --run` completed again: `make test`,
+`make lint`, `make security`, `make mutation`, and EVID PASS; aggregate **2
+failures, 0 warnings**. Remaining failures are (1) no verifiable remote CI run
+(`ci_status: no CI runs found`) and (2) archived critical/high REV-08 remains
+open until real release artifacts exist. Current static full gate also reports
+only these two failures; the Round63/64 metadata omissions are resolved.
+
+Live read-only RPC checks at 2026-12-15 16:17 UTC succeeded: mainnet
+`v1.9.0`, height 2307176, `catching_up=false`; Onyx `v1.9.0-rc.2`, height
+1881241, `catching_up=false`. Commands: `curl -fsSL
+https://rpc.gno.land/status` and `curl -fsSL
+https://rpc.onyx.testnets.gno.land/status`. The official Onyx GPAS dashboard
+was also reachable and showed automatic GPAS runs through 2026-12-15 15:02 UTC;
+its live listing contained no Lotbook path. This is only a dashboard snapshot, not
+a lookup for a wallet/path the owner has not confirmed.
+
+The official Gno.land account's Dec 15 reminder says the final GNOT batch
+requires a DoraHacks-submitted build that passes testnet GPAS and initial
+screening by **2026-12-16 01:00 UTC**; payment is due by 13:00 UTC and goes to
+the testnet deployer address. Builds not receiving GNOT are not prize-eligible.
+The final submission deadline remains 2026-12-18 01:00 UTC. The user's latest
+wallet/build/funding confirmation is pending. Source and detail: `REGRAS_OFICIAIS.md`
+and <https://www.teapawt.org/_gnoland> (official Gno.land account timeline).
+The account says Onyx GPAS, RPC and faucet are back to normal and queued
+packages are being processed; this does not prove Lotbook's deployment or
+eligibility.
+
+GitHub's connected read-only integration returned 404 for the private repository;
+`gh` is unauthenticated in the shell. Remote CI therefore remains unverified. No
+remote write, deploy, wallet transaction, publication, or DoraHacks submission
+was performed.
+
+## Security audit — render path bound — 2026-12-15
+
+The pre-release static audit found that `Render(path)` accepted arbitrarily
+long route strings even though stored title, description, salt, history and
+catalog work were bounded. Added a 32-byte path limit before normalization or
+parsing. TDD evidence: the new 33-byte rejection test made `make test` fail in
+the Gno suite before the implementation; after the guard,
+`TMPDIR=/dev/shm GNO_INSTALL_ROOT=/home/davi/Work/Research/Oportunidades_Programacao_Competitiva/DoraHacks_GnomeTavern/.tmp/gno-toolchain make test`
+exited 0 (358 Python tests plus the Gno realm suite, including 32/33-byte
+boundary cases).
+
+Current-input mutation command `TMPDIR=/dev/shm make mutation` exited 0:
+263 valid, 254 killed, 9 survived, 30 invalid, 0 timeouts/errors (96.6%). The
+mutated `>` to `>=` path-boundary variant is killed by tests for both exactly
+32 bytes and 33 bytes. Hashes and survivor triage are in
+`docs/mutacao/2026-12-15-lotbook-round41.md`. `git diff --check` exited 0.
+The full isolated local Gno v1.9.0 smoke on this exact source passed on 2026-12-15. `TMPDIR=/dev/shm GNO_INSTALL_ROOT=/tmp/gnome-tavern-gno-1.9.0-toolchain GNOROOT=/tmp/gnome-tavern-gno-v1.9.0-rc.2-src PATH=/tmp/gnome-tavern-gno-1.9.0-toolchain/bin:$PATH python3 scripts/smoke_local.py` ended `SMOKE PASSED`; this is the latest complete smoke run after the Render path bound, and its addpkg used 32,539,705 gas under the configured local deploy-script limit. The earlier v1.9.0 smoke recorded below used 32,403,310 gas; these are separate local runs with different measured gas usage, not a conflicting result. Escrow, catalog/lot links, sealed reveal/refund/settlement, English refund/withdrawal/settlement, and final zero realm balance passed on a disposable local chain. No public network transaction was made.
+
+Fresh static full gate `python3 -u scripts/gate_check.py --root . --full --json` on this candidate: EVID PASS and exactly two failures — CI-remoto cannot be read because `gh` is missing/not authenticated, and archived critical/high REV-08 remains open. The integrated N3 command `TMPDIR=/dev/shm SEMGREP_SEND_METRICS=off python3 -u scripts/gate_check.py --root . --full --run` completed on this candidate: `make test`, `make lint`, `make security`, and `make mutation` all PASS; EVID PASS; aggregate **2 failures, 0 warnings**. Remaining failures are remote CI (`ci_status: no CI runs found`) and archived critical/high REV-08. This is not a green N3 gate. The previous v1.9.0 smoke record below is an earlier separate execution (32,403,310 gas); the latest current-source run above is canonical for this candidate (32,539,705 gas). Muse Round 63 returned a technical **PASS** for the current code/evidence scope, with no blocking code defect. It did not verify hashes independently; local fingerprint and `sha256sum -c` checks still need to bind the exact reviewed files. Release remains NO-GO. Muse Round 64 returned **PASS** for the documentation close-out only (not release approval); it confirmed the local-only smoke, two remaining gate failures, separate gas readings, and owner/security blockers. See `docs/reviews/2026-12-15_muse_round64_review.md`.
+
+The complete security audit still has one confirmed critical owner-controlled
+issue: a prior isolated review copy exposed the old deploy credential; the
+owner last confirmed it was not rotated. It must remain abandoned and cannot be
+used. No secret value was read or reproduced. Current `make security` and
+historical gitleaks scan pass for repository/history, which does not revoke the
+external exposed wallet. Deployment remains NO-GO pending fresh wallet, funding
+and eligibility, authenticated green CI, REV-08 artifacts, and owner release
+actions.
+
+## Remote CI gate hardening — Rounds 52–55 — 2026-12-15
+
+Muse Round 52 found a local environment-variable bypass; Round 53 confirmed
+that removing it still left a full-gate skip on main pushes. Muse Round 54
+returned **PASS** for the replacement: the full `gate_check.py --full --run`
+step runs on every workflow event, and a main push checks the completed exact
+SHA on `ci/<sha-prefix>` rather than querying its own pending run. Other events
+and local full gates query `main`. Failed SHA lookup, red/pending/no-run, and
+unreadable CI all fail closed. See
+`docs/reviews/2026-12-15_muse_round54_review.md`.
+
+Round 54's nonblocking security note was that `GH_TOKEN` in the quality-gate
+step also reached `make test`, lint, security, and mutation subprocesses. Round
+55 hardening removes `GH_TOKEN` and `GITHUB_TOKEN` from all default gate child
+process environments and passes them explicitly only to the `ci_status.py`
+query. Checkout credentials are not persisted. TDD evidence: the token
+inheritance and status-query tests first failed against the old runner; after
+the fix, `python3 -m unittest tests.test_gate_check_coverage tests.test_ci_ship_config`
+passed 49 tests. `git diff --check` passed. Muse Round 55 returned **PASS**;
+exact binding was not checked by Muse, while `sha256sum -c` passed locally
+before review. See `docs/reviews/2026-12-15_muse_round55_review.md`.
+
+Direct read-only `/status` calls at 2026-12-15 14:14 UTC reported mainnet
+`build_version=v1.9.0`, height 2305299, not catching up, and Onyx
+`build_version=v1.9.0-rc.2`, height 1879257, not catching up. The official
+upgrade ledger lists both resumes, with mainnet close-out still pending at its
+latest entry. Sources/evidence: `curl -fsSL https://rpc.gno.land/status`,
+`curl -fsSL https://rpc.onyx.testnets.gno.land/status`, and
+`https://github.com/gnolang/gno/issues/6633`.
+
+The official Gno v1.9.0 `CHECKSUMS.txt` and downloaded Linux amd64 `gno`,
+`gnokey`, and `gnodev` matched the published hashes; the release source checkout
+is commit `fc88fda087bf7cc548bf725bde006feff7643ce9`, shared with Onyx rc.2.
+Evidence: `sha256sum /tmp/gnome-tavern-gno-v1.9.0-CHECKSUMS.txt /tmp/gnome-tavern-gno-v1.9.0-gno /tmp/gnome-tavern-gno-v1.9.0-gnokey /tmp/gnome-tavern-gno-v1.9.0-gnodev` and `gno version`/`gnokey version` -> v1.9.0.
+
+The complete isolated local smoke then ran on 2026-12-15 using that official
+v1.9.0 toolchain:
+`TMPDIR=/dev/shm GNO_INSTALL_ROOT=/tmp/gnome-tavern-gno-1.9.0-toolchain GNOROOT=/tmp/gnome-tavern-gno-v1.9.0-rc.2-src PATH=/tmp/gnome-tavern-gno-1.9.0-toolchain/bin:$PATH python3 scripts/smoke_local.py`
+reported `SMOKE PASSED`. It deployed only to a disposable local gnodev chain;
+addpkg used 32,403,310 gas under the deploy script limit, and escrow, catalog
+and lot links, sealed reveal/refund/settlement, English bid refund/withdrawal,
+settlement, and final zero realm balance checks all succeeded. This verifies local
+v1.9.0 compatibility and the smoke scenarios, not public testnet/mainnet
+behavior or eligibility.
+
+The full N3 command
+`TMPDIR=/dev/shm SEMGREP_SEND_METRICS=off python3 -u scripts/gate_check.py --root . --full --run`
+completed on 2026-12-15 after the EVID wording correction. `make test`,
+`make lint`, `make security`, and `make mutation` all returned PASS; EVID
+returned PASS. Final result: **2 failures, 0 warnings** — remote CI has no
+verifiable run because GitHub CLI authentication is unavailable, and archived
+critical/high REV-08 remains open. Evidence command:
+`TMPDIR=/dev/shm SEMGREP_SEND_METRICS=off python3 -u scripts/gate_check.py --root . --full --run`.
+The preceding full-gate attempts stalled in `make test` and were interrupted;
+they are not counted as evidence. An independent current-input rerun,
+`TMPDIR=/dev/shm make mutation`, result: 261 valid, 252 killed, 9 survived,
+30 invalid, 0 timeouts, 0 errors (96.6%); see
+`docs/mutacao/2026-12-15-lotbook-round40.md` and its three source hashes.
+Muse Round 56 returned **PASS** with no blocking defect in the integrated
+review snapshot; its 30 listed source/doc/report hashes were checked locally
+with `sha256sum -c` after that review. The STATUS amendment and current mutation
+report were added afterward; later review records cover the updated evidence.
+See `docs/reviews/2026-12-15_muse_round56_review.md`.
+
+Release remains NO-GO: archived critical/high REV-08 is still open, the old
+deploy credential has not been reported revoked, fresh wallet and GNOT/GPAS
+eligibility are unconfirmed, and no remote CI run is verified. No push,
+deployment, publication, transaction, or competition submission has occurred.
+
+## Round 48 N3 and security update — 2026-12-15
+
+### Current network compatibility gate
+
+Live read-only RPC `/status` at 2026-12-15 14:14 UTC reported mainnet
+`build_version=v1.9.0`, height 2305299, not catching up, and Onyx
+`build_version=v1.9.0-rc.2`, height 1879257, not catching up. Commands:
+`curl -fsSL https://rpc.gno.land/status` and
+`curl -fsSL https://rpc.onyx.testnets.gno.land/status`. The official issue
+`https://github.com/gnolang/gno/issues/6633` records the coordinated resumes at
+mainnet block 2300803 and Onyx block 1861503; mainnet close-out is still pending.
+The local project toolchain remains pinned to Gno/gnokey `v1.8.1`. Official
+v1.9.0 binaries and source are checksum-verified at shared release commit
+`fc88fda087bf7cc548bf725bde006feff7643ce9`. Complete a local v1.9.0 smoke and
+recheck live storage price/simulation/parser before deployment; deployment is
+still owner-, funding-, and eligibility-gated.
+
+On 2026-12-15, after the CI-hook and Makefile changes, the full local command
+`TMPDIR=/dev/shm SEMGREP_SEND_METRICS=off python3 scripts/gate_check.py --root
+. --full --run` completed `make test`, `make lint`, `make security`, and
+`make mutation`. Result: **1 failure and 1 warning**. All local checks passed;
+REV-08 remains the sole failure and remote CI is unavailable because no run is
+found for the candidate. The gate is not green and the project is not deployed.
+
+### Remote-CI gate hardening after Round 50
+
+The full gate currently downgrades missing remote CI (`ci_status` exit 3),
+unavailable GitHub auth (exit 4), or a missing status script to WARN, and it
+returns PASS when `GITHUB_ACTIONS=true` without reading a result. This conflicts
+with Work's Green CI or nothing rule: unknown/no-run is not green. Regression
+tests first failed on the old behavior; `scripts/gate_check.py` now fails on
+missing, pending, or unreadable CI and no longer trusts `GITHUB_ACTIONS` to skip
+the check. Focused coverage: `python3 -m unittest tests.test_gate_check_coverage`
+the command `python3 -m unittest tests.test_gate_check_coverage` passed 35 tests.
+Muse Round 51 returned FAIL because the main workflow checks its own pending run
+and cannot become green; see `docs/reviews/2026-12-15_muse_round51_review.md`. Remote CI remains unreadable
+because `gh` is not authenticated.
+
+Security review found no secret in the current repository or its scanned Git
+history. A prior review copy exposed the old deploy key, however, and Davi
+confirmed that it has not been rotated; treat the old wallet as compromised
+and do not use it. GNOT/GPAS allocation and build selection remain unknown.
+The release security verdict remains **NO-GO** until this owner-controlled
+incident is contained and the required deployment/release gates are satisfied.
+
+The static review also found that sealed-bid salt had no input-size limit. Added
+a 256-byte cap in `SealedBidCommitment` and regression coverage proving that
+257 bytes are rejected without consuming the reveal while the maximum-size
+salt works. A mutation probe found the exact-reserve sealed-bid boundary lacked
+coverage; added a test proving a bid equal to reserve is selected. Focused Gno
+test evidence: `gno test -v -run '^(TestSealedBidSaltHasByteLimit|TestSealedBidAtReserveIsValid)$' .`.
+Full command `TMPDIR=/dev/shm SEMGREP_SEND_METRICS=off python3 scripts/gate_check.py --root . --full --run` (session 13412) completed: tests, lint, security, and mutation PASS; 2 failures (REV-08 and stale evidence lines, now corrected) and 1 warning (remote CI unavailable/no runs).
+
+Evidence on the current candidate:
+
+- Focused Gno test command: `gno test -v -run
+  '^(TestSealedBidSaltHasByteLimit|TestSealedBidAtReserveIsValid)$' .` — after
+  sourcing `scripts/env.sh` in `realms/lotbook`, both boundary assertions are
+  green. The salt test first failed
+  against the old implementation with `commitment mismatch` instead of the
+  bounded-input rejection; it now returns the expected rejection.
+- `TMPDIR=/dev/shm make mutation` passed: 261 valid, 252 killed, 9 equivalent
+  or unreachable survivors, 30 invalid, zero timeouts/errors (**96.6%**). Hashes
+  and survivor triage: `docs/mutacao/2026-12-15-lotbook-round39.md`.
+- `TMPDIR=/dev/shm make smoke` passed 11 checks on a throwaway local gnodev;
+  deploy used 32,393,094 gas. No public RPC or wallet was used.
+- `source scripts/env.sh && gno fmt -diff realms/lotbook/*.gno` and
+  `git diff --check` passed.
+- Full run `TMPDIR=/dev/shm SEMGREP_SEND_METRICS=off python3 scripts/gate_check.py --root . --full --run` (session 13412) completed `make test`, `make lint`, `make security`, and `make mutation` successfully. At that time the gate had 2 failures (REV-08 plus stale STATUS evidence wording, corrected below) and 1 remote-CI warning. Fresh static run `python3 scripts/gate_check.py --root . --full --json` now has only REV-08 FAIL and CI-remoto WARN; EVID passes.
+- Muse Round 48 returned PASS with scope limits: no confirmed defects in the
+  salt bound or exact-reserve path. The reviewer could not run shell/hash tools;
+  local `sha256sum -c` passed immediately before and after the review. Full
+  evidence: `docs/reviews/2026-12-15_muse_round48_review.md`. Round 47 reviewed
+  the earlier timeout/ship-hook candidate. Round 49 returned PASS for the
+  combined CI/deploy/contract candidate. It noted that exact-reserve sealed-bid payout was
+  not asserted; `TestSealedBidAtReserveIsValid` now settles the lot and checks
+  seller payout and bidder refund. Evidence: `gno test -v -run '^TestSealedBidAtReserveIsValid$' .` with Gno v1.8.1. Round 50
+  returned PASS and confirmed those assertions exercise the exact-reserve
+  winner path. Its own hash tools were disabled; local `sha256sum -c` passed
+  immediately before and after. Evidence: `docs/reviews/2026-12-15_muse_round50_review.md`.
+  The fail-closed remote-CI gate defect identified below requires one further
+  regression, code fix, full gate run, and exact-candidate review.
+
+The organizer's Dec 14 update says Onyx, GPAS and faucet are back to normal,
+parked packages are being processed, and builds without GNOT were not selected
+for prize review. The second GNOT screening cutoff is Dec 16 01:00 UTC. This
+update does not prove Gnome Tavern's package, wallet, allocation, or eligibility.
+Source: <https://x.com/_gnoland> (accessible mirror:
+<https://www.teapaw.org/_gnoland>).
+
+No push, deployment, transaction, publication, or DoraHacks submission occurred.
+The remaining owner actions and required exact-candidate reviews are in
+`DAVI_ACAO.md` and the current handoff.
 
 ## Round 46 CI shipping gate PASS — 2026-12-14 22:55 BRT
 
@@ -561,3 +789,14 @@ Protected-branch deletion remains denied even with override (regression
 test). This PASS covers the CI shipping code only; REV-08 remains open and the
 full N3 rerun, remote CI, owner wallet/eligibility gates, and deployment are
 still outstanding.
+
+## 2026-12-15 continuation checkpoint
+
+- Fresh `python3 scripts/gate_check.py --root . --full --json` at HEAD `6985633c502dd1cdc295d087896fd9fe58cea083`: 1 FAIL (critical/high REV-08) and 1 WARN (remote CI unreadable: `gh` missing/unauthenticated); other static checks, including declared N3 and STATUS evidence, PASS. Worktree is clean.
+- Muse Round 47 exact-candidate review is still pending. The recorded quota reset is 2026-12-15 04:01 UTC; at 02:40 UTC it had not reset, so no retry was made.
+- Rechecked the organizer's 2026-12-14 Gno.land account update through its live timeline mirror on 2026-12-15: Onyx testnet, GPAS, RPC, and faucet are reported back to normal; packages parked since Dec 12 are being processed. It says builders without GNOT were not selected for the next review and are ineligible for prizes. The second GNOT screening cutoff remains Dec 16 01:00 UTC; final distribution by Dec 16 13:00 UTC; final submission deadline Dec 18 01:00 UTC. Mainnet URL/path must be added to DoraHacks build Details after deploy. Source mirror: https://www.teapaw.org/_gnoland (post dated Dec 14; organizer account @_gnoland). The actual eligibility/allocation for this build remains unknown and requires Davi's account check.
+- The organizer's “back to normal” announcement is not evidence of a successful faucet request, deployment, or allocation for this project. Do not retry a transaction whose result is uncertain, bypass CAPTCHA/rate limits, or assume GNOT eligibility.
+- Davi's latest answers remain: GNOT/GPAS status unknown; exposed deploy credential not yet rotated. Old wallet must remain abandoned. Do not request secret material.
+- No Muse PASS, GitHub CI confirmation, push, deploy, broadcast, publication, or submission has occurred in this continuation.
+
+Next: after 04:01 UTC, perform the Round 47 cold review once; keep working the exact blocker and wait for Davi's non-secret status about a fresh wallet, old credential revocation, GNOT/GPAS selection and association. Remote CI requires valid owner GitHub auth. Do not claim completion until N3 gate, REV-08, required deployment and remote exact-SHA CI are all proven.

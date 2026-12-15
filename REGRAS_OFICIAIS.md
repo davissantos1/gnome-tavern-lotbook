@@ -1,6 +1,6 @@
 # Official rules summary — Gnome Tavern Hackathon
 
-**Sources:** official DoraHacks event page, checked read-only in the browser on 2026-12-13: <https://dorahacks.io/hackathon/gnome-tavern/detail>; official Gno.land account update from 2026-12-14, `Gnome Tavern: Mainnet GPAS and Testnet Status Update`: <https://x.com/_gnoland>. The final deadline remains December 18, 2026 at 01:00 UTC. The second and final GNOT screening cutoff remains December 16, 2026 at 01:00 UTC, with the batch due by 13:00 UTC. Recheck immediately before release because the organizer may change dates, awards or eligibility.
+**Sources:** official DoraHacks event page, checked read-only in the browser on 2026-12-13: <https://dorahacks.io/hackathon/gnome-tavern/detail>; official Gno.land account updates from 2026-12-14 and 2026-12-15, mirrored at <https://www.teapawt.org/_gnoland> (official account: <https://x.com/_gnoland>). Checked 2026-12-15 16:14 UTC. The final deadline remains December 18, 2026 at 01:00 UTC. The second and final GNOT screening cutoff is December 16, 2026 at 01:00 UTC, with the batch due by 13:00 UTC. Recheck immediately before release because the organizer may change dates, awards or eligibility.
 
 **Organizer:** GnoLand (BVI) Limited. DoraHacks hosts the event but is not its sponsor. This is a global, online hackathon with no required theme.
 
@@ -16,6 +16,24 @@
 | Winners announced and contacted for KYC | 2026-12-21 | same date |
 | KYC deadline for winners | 2026-12-22 | same date |
 | Prize payments | 2026-12-23 to 2026-12-24 | same dates |
+
+## December 15 final GNOT batch reminder
+
+The official Gno.land account reiterated that the second and final GNOT batch
+cutoff is December 16 at 01:00 UTC and payment is due by 13:00 UTC. To qualify,
+a build must already be submitted on DoraHacks, pass testnet GPAS, and pass
+initial screening by the cutoff. Funds go to the testnet deployment address,
+one payment per address. The organizer will not separately announce selected
+builds; builds that do not receive GNOT are not eligible for prizes. Packages
+waiting in the Onyx GPAS queue should be deployed and submitted before the
+cutoff. The organizer says Onyx GPAS, RPC and faucet are back to normal and
+parked packages are being processed. The final submission deadline remains
+December 18 at 01:00 UTC.
+
+Source: official account timeline, mirrored at
+<https://www.teapawt.org/_gnoland> (post captured at lines 52–55 and 129–133);
+organizer's DoraHacks event page: <https://dorahacks.io/hackathon/gnome-tavern/detail>.
+This does not confirm Lotbook's own build selection, GPAS status or funding.
 
 ## December 14 eligibility and GPAS update
 
