@@ -34,6 +34,7 @@ TEST_SUFFIX = ("_test.py", "_test.go", "_test.gno", ".test.ts", ".test.tsx", ".t
 CLAIM_RE = re.compile(r"\b(passou|passed|validad[oa]|aprovad[oa]|100\s?%|pronto|conclu[ií]d[oa])\b", re.I)
 EVIDENCE_RE = re.compile(r"`[^`]+`|\[(SIMULADO|N[ÃA]O MEDIDO)\]|evid[êe]ncia:", re.I)
 PLACEHOLDER_RE = re.compile(r"<preencher>|\bTODO\b|\bTBD\b", re.I)
+MUTATION_TIMEOUT = 3600
 
 
 @dataclass
@@ -296,7 +297,8 @@ def run_make(root: Path, level: str) -> list[Result]:
         if code != 0:
             out.append(Result(f"MAKE-{t}", f"make {t}", "FAIL", "alvo inexistente"))
             continue
-        code, txt = sh(["make", t], root)
+        timeout = MUTATION_TIMEOUT if t == "mutation" else 900
+        code, txt = sh(["make", t], root, timeout=timeout)
         out.append(Result(f"MAKE-{t}", f"make {t}", "PASS" if code == 0 else "FAIL", "" if code == 0 else txt[-300:]))
     return out
 

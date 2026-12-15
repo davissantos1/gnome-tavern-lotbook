@@ -47,6 +47,20 @@ class GateCheckCoverageTests(unittest.TestCase):
         # This is hard to test reliably, but we can at least verify the function exists
         self.assertTrue(callable(gate_check.sh))
 
+    def test_n3_mutation_target_gets_extended_timeout(self):
+        calls = []
+
+        def fake_sh(args, cwd, timeout=900):
+            calls.append((args, timeout))
+            return 0, ""
+
+        with mock.patch.object(gate_check, "sh", side_effect=fake_sh):
+            results = gate_check.run_make(self.root, "N3")
+
+        self.assertTrue(all(result.status == "PASS" for result in results))
+        mutation_runs = [timeout for args, timeout in calls if args == ["make", "mutation"]]
+        self.assertEqual(mutation_runs, [3600])
+
     def test_remote_ci_red_fails_green_passes_and_missing_warns(self):
         for code, expected in ((1, "FAIL"), (0, "PASS"), (3, "WARN"), (4, "WARN")):
             with self.subTest(code=code):

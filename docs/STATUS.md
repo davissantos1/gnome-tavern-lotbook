@@ -20,9 +20,32 @@ Mutation result on the same realm sources: `TMPDIR=/dev/shm make mutation` exite
 0 with 258 valid, 249 killed, 9 survived, 30 invalid, and zero timeout/errors
 (96.5%). Exact input hashes: `docs/mutacao/2026-12-14-lotbook-round38.md`.
 The latest static N3 gate reports REV-08 as its only failure and no GitHub CI
-result as a warning. Remote green CI, owner wallet/eligibility, and deployment
-remain open.
+result as a warning. `gh auth status` on 2026-12-14 reports the configured
+`davissantos1` token is invalid. Remote green CI, owner wallet/eligibility, and
+deployment remain open.
 No push, deploy, broadcast, publication, or submission occurred.
+
+## Round 47 full N3 gate duration fix — 2026-12-14
+
+The N3 gate previously timed out on the mutation target after 900 seconds even
+though the same campaign completed separately in 96.5%. Added a test proving
+only the N3 mutation target receives a 3600-second limit; other gate targets
+retain 900 seconds. The regression first failed with the old 900-second limit.
+After the change, `python3 -m unittest tests.test_gate_check_coverage tests.test_ci_status tests.test_ci_ship_config tests.test_pre_push_ci` passed 64 CI/gate unit tests; lint, security,
+pre-commit validation and `git diff --check`.
+
+Integrated evidence:
+`TMPDIR=/dev/shm SEMGREP_SEND_METRICS=off python3 scripts/gate_check.py --root . --full --run`
+completed every local step successfully: `make test`, `make lint`, `make
+security`, and `make mutation`. Final gate result is **1 failure, 1 warning**:
+REV-08 remains open pending release/deployment evidence; remote CI is unavailable
+(`gh` authentication is invalid). The mutation result is 258 valid, 249 killed,
+9 previously triaged survivors, 30 invalid, zero timeouts/errors (96.5%); see
+`docs/mutacao/2026-12-14-lotbook-round38.md`.
+
+The Round 47 fingerprint passes locally. Muse review could not start because its
+subscription quota is exhausted until 2026-12-15 04:01 UTC; exact-candidate
+review is pending quota reset. No push or deployment occurred.
 
 ## Round 43 deploy-gate hardening — 2026-12-14
 
