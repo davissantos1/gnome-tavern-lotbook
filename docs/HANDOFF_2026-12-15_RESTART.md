@@ -1,5 +1,41 @@
 # Gnome Tavern restart handoff — 2026-12-15
 
+## Current continuation — 2026-12-16 01:58 UTC
+
+- The final GNOT screening cutoff (2026-12-16 01:00 UTC / Dec 15 22:00 BRT)
+  passed. Davi confirmed that no BUIDL exists; no current
+  evidence confirms submission, GPAS, initial screening, an organizer exception,
+  or prize eligibility. The recorded final submission deadline remains
+  2026-12-18 01:00 UTC (Dec 17 22:00 BRT); recheck the official event page.
+- Current local HEAD is `933da81`. Full gate output has exactly two failures:
+  remote CI is unreadable because `gh` is missing/unauthenticated, and archived
+  critical/high REV-08 remains open until real release artifacts exist. The
+  untracked `docs/reviews/review1.md` is low severity and does not address
+  REV-08.
+- Davi authorized CI branch publication. Exact SHA
+  `933da81698d5500b0c2b0eaa4a81d32d4f8f05cb` is confirmed on private branch
+  `ci/933da81`; it contains 62 commits over remote `main`. Post-push `make
+  ci-status` failed because local `gh` is missing/unauthenticated, so the
+  remote workflow result remains unknown. Do not call it green.
+- The last read-only Onyx RPC check on Dec 15 reported 300 GNOT. The mainnet
+  balance query attempted on Dec 16 failed at DNS resolution; mainnet funding is
+  unknown. No wallet transaction, deployment, publication, or submission was
+  performed. The exposed old credential must not be reused; revocation remains
+  unconfirmed.
+- At 01:42 UTC the official Gno.land timeline reported that mainnet v1.9.0 had
+  resumed while gnoweb/RPC/indexer may remain temporarily unavailable during
+  infrastructure work. This is consistent with transient service issues but
+  does not prove the cause of the local DNS failure; see `REGRAS_OFICIAIS.md`.
+- Onyx preflight with the new key reached the testnet RPC and confirmed 300 GNOT,
+  gas estimate 44,000 ugnot, and estimated storage deposit 4,220,000 ugnot. The
+  exact simulation then aborted because `secrets/keypass` does not unlock the
+  new key. No signature/broadcast occurred. Davi should create a mode-600 local
+  password file for this key outside the repo and say only when it is ready; do
+  not transmit any credential through chat.
+- Current project state and next owner actions are recorded in `docs/STATUS.md`
+  and `DAVI_ACAO.md`. Local progress can continue, but the goal is not complete:
+  N3 is red and competition deployment/submission are unconfirmed.
+
 ## Continuation update — 2026-12-15 22:43 UTC
 
 - The exact Round76 Muse cold review returned technical PASS. Its five-file manifest was verified after the response; report: `docs/reviews/2026-12-15_muse_round76_review.md`. Round75's high finding was the logical-vs-physical checkout path mismatch; both deploy scripts now compare using `pwd -P`, with symlink-checkout regressions for Onyx and mainnet.

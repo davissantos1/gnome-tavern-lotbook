@@ -1,6 +1,57 @@
 # Lotbook release gates
 
-## State checked 2026-12-15 22:43 UTC
+## State checked 2026-12-16 01:39 UTC
+
+- The final GNOT screening cutoff (2026-12-16 01:00 UTC / Dec 15 22:00 BRT)
+  has passed. The last owner-reported status was no DoraHacks BUIDL; current
+  submission, GPAS, initial screening, organizer exception, and prize eligibility
+  remain unconfirmed. The final submission deadline recorded in
+  `REGRAS_OFICIAIS.md` is 2026-12-18 01:00 UTC (Dec 17 22:00 BRT); recheck the
+  official page before taking action.
+- The last read-only Onyx RPC check on 2026-12-15 showed 300 GNOT. A mainnet
+  balance query on 2026-12-16 failed at DNS resolution, so mainnet funding is
+  unknown. No signing or broadcast occurred. The old exposed wallet remains
+  unusable until its revocation is confirmed.
+- Current full N3 gate at HEAD `933da81` has two failures: remote CI unreadable
+  without authenticated `gh`, and release finding REV-08 still open. The new
+  untracked `docs/reviews/review1.md` is low severity and does not close REV-08.
+- The official Gno.land account now warns that mainnet gnoweb/RPC/indexer may
+  be temporarily unavailable while v1.9.0 infrastructure is deployed; the
+  project RPC DNS failure is consistent with service instability but its cause
+  is not established. Recheck before simulation/deployment (`REGRAS_OFICIAIS.md`).
+- Davi authorized publication of the private CI branch. Exact commit
+  `933da81698d5500b0c2b0eaa4a81d32d4f8f05cb` was pushed to
+  `ci/933da81` (62 commits beyond remote `main`), confirmed via read-only
+  `git ls-remote`. `make ci-status` could not read workflow status because
+  `gh` is missing/unauthenticated; CI is unknown, not green.
+- Davi confirmed that no BUIDL exists. GPAS/triage and prize eligibility remain
+  unconfirmed. The final GNOT screening cutoff has passed; the final submission
+  deadline recorded in `REGRAS_OFICIAIS.md` remains Dec 18 01:00 UTC. Check the
+  official page before submission.
+- The replacement key's G1 address works on both Onyx and mainnet; it does not
+  need a separate mainnet account. Mainnet has no faucet, and Onyx faucet GNOT
+  cannot fund mainnet. Obtain real, unlocked mainnet GNOT from an eligible
+  organizer allocation or another source that explicitly supports `gnoland-1`,
+  then confirm via the mainnet balance query. `scripts/deploy_mainnet.sh` runs
+  simulation by default; the owner must review live cost/balance and run the
+  explicit `--broadcast` flow to sign. Gno documents mainnet as no-faucet and
+  transfer-enabled; official post warns RPC/gnoweb may be temporarily down.
+- If the old private key/seed was exposed, it cannot be revoked on-chain. Keep
+  the old wallet abandoned, move any remaining assets from each network to the
+  new address if safe/possible, then remove old local key material and replace
+  reused passwords. Deleting a local key file alone does not revoke copied keys.
+- Owner actions remain: acquire/confirm mainnet GNOT, run the guarded simulation
+  when RPC is healthy, perform any irreversible signing personally, and
+  authenticate GitHub locally so exact-SHA CI can be read.
+- Onyx preflight just confirmed the new address has 300 GNOT and estimated
+  gas/deposit successfully, but `-simulate only` aborted because `secrets/keypass`
+  does not unlock the new key. Create a local mode-600 password file containing
+  the password chosen for `lotbook-onyx-fresh` (for example, outside the repo at
+  `~/.gnokey-lotbook-onyx-fresh/keypass`), then tell me only that it is ready.
+  Do not send the password. I can rerun simulation; only you should approve the
+  interactive broadcast prompt.
+
+## Earlier state — 2026-12-15 22:43 UTC
 
 - Davi created the replacement keybase at `~/.gnokey-lotbook-onyx-fresh`;
   read-only `gnokey list` confirmed its public address matches the one he
