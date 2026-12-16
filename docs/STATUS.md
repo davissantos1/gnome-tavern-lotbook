@@ -20,6 +20,11 @@ submission:
   file (the only name match is `scripts/gen_testnet_key.sh`, a generator script), and searches of
   tracked files find no e-mail addresses, CPF-like strings or 24-word mnemonic lines. 271 files
   tracked, largest 112,481 bytes (`tests/test_shell_scripts.py`).
+- Muse round 1 review of candidate `a1f2039` was requested
+  (`docs/reviews/2026-12-16_muse_public_release_preflight_request.md`) and the headless
+  read-only call failed with HTTP 429 `Subscription quota exhausted`, window resets
+  2026-12-21T00:00:00Z (`docs/evidence/2026-12-16_muse_public_release_preflight_blocked.txt`).
+  No Muse PASS exists for this candidate; the review stays pending.
 - Remaining owner gates unchanged: Onyx deploy password file + approval, LICENSE choice and
   repository visibility, demo video, DoraHacks submission. Nothing was signed, deployed,
   published or submitted.
