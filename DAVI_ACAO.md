@@ -27,7 +27,9 @@
   eligible source; RPC/gnoweb may still be unstable during v1.9.0 infrastructure work.
 - **REV-08 owner actions that remain (deadline 2026-12-17 22:00 BRT / 2026-12-18 01:00 UTC):**
   (1) create the key password file so the Onyx deploy can be simulated and then broadcast
-  with Davi's approval; (2) make the GitHub repository public and add a license; (3) record
+  with Davi's approval; (2) make the GitHub repository public and add a license (choose the
+  license; run `python3 scripts/public_release_check.py --root .` first — it must show only
+  the license item as FAIL before flipping visibility and 0 failures after); (3) record
   the demo video; (4) submit the DoraHacks build with the public repo URL and the deployment
   evidence, after rechecking the official page. Nothing was signed, deployed, published or
   submitted by the operator.

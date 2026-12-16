@@ -1,5 +1,29 @@
 # Lotbook status
 
+## Public-release preflight script and tracked-tree audit — 2026-12-16 18:20 UTC
+
+Read-only audit of what would become public if the repository visibility were flipped today, plus
+one new checked-in script and its tests. No external action, signature, deploy, publication or
+submission:
+
+- `scripts/public_release_check.py` (new, stdlib only, read-only, no network): checks for an
+  OSI `LICENSE` at the root, `README.md`, no tracked secret paths (`secrets/`, `.env`, `keypass`,
+  `*.key`, `*.mnemonic`, `*.seed`), no credentials embedded in remote URLs, no private-key block
+  or secret assignment in tracked files, and a clean worktree. `tests/test_public_release_check.py`
+  has 12 tests using temporary local repositories; `python3 -m unittest tests.test_public_release_check`
+  returns `Ran 12 tests ... OK`.
+- Run against the repository at HEAD: the only failing item is `licenca OSI -> sem arquivo LICENSE
+  na raiz` (owner decision which license; `DAVI_ACAO.md` lists public repo + license as owner
+  action). The worktree-clean item passes once the new files are committed.
+- Tracked-tree audit evidence: `gitleaks detect` exits clean over 100 commits (`no leaks found`),
+  `git log --all --diff-filter=A --name-only` lists no added key/seed/mnemonic/keypass/`.env`
+  file (the only name match is `scripts/gen_testnet_key.sh`, a generator script), and searches of
+  tracked files find no e-mail addresses, CPF-like strings or 24-word mnemonic lines. 271 files
+  tracked, largest 112,481 bytes (`tests/test_shell_scripts.py`).
+- Remaining owner gates unchanged: Onyx deploy password file + approval, LICENSE choice and
+  repository visibility, demo video, DoraHacks submission. Nothing was signed, deployed,
+  published or submitted.
+
 ## Correction: the replacement Onyx address holds 300 GNOT, not 400 — 2026-12-16 03:52 UTC
 
 Read-only, no signature and no broadcast. Three consecutive `gnokey query
