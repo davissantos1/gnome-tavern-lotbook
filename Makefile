@@ -9,6 +9,7 @@ help: ## Show this help
 setup: ## Install dependencies / tooling
 	./scripts/setup_gno_ci.sh
 	./scripts/setup_gitleaks_ci.sh
+	./scripts/setup_semgrep_ci.sh
 
 test: ## Run the test suite
 	python3 -B -m unittest discover -s tests
@@ -20,6 +21,7 @@ lint: ## Run linters / type checks
 	bash -n scripts/deploy_mainnet.sh
 	bash -n scripts/setup_gno_ci.sh
 	bash -n scripts/setup_gitleaks_ci.sh
+	bash -n scripts/setup_semgrep_ci.sh
 	bash -n scripts/ship.sh
 	bash -ec 'source scripts/env.sh; gno fmt -diff realms/lotbook/*.gno'
 
@@ -37,7 +39,7 @@ secrets: ## Scan the full git history for secrets (gitleaks)
 	gitleaks detect --no-banner --redact $(if $(wildcard .gitleaks.toml),--config .gitleaks.toml,)
 
 security: secrets audit ## SAST + dependency audit + secrets (N2+ must pass)
-	semgrep scan --config p/security-audit --config p/owasp-top-ten --error --quiet .
+	SEMGREP_SEND_METRICS=off semgrep scan --config p/security-audit --config p/owasp-top-ten --error --quiet .
 
 sbom: ## Generate an SBOM into dist/sbom.json (needs syft)
 	@mkdir -p dist

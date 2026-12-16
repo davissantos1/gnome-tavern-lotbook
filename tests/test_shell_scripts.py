@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS = ["env.sh", "request_faucet.sh", "deploy_onyx.sh", "deploy_mainnet.sh", "gen_testnet_key.sh", "setup_gno_ci.sh", "setup_gitleaks_ci.sh", "parse_package_status.py"]
+SCRIPTS = ["env.sh", "request_faucet.sh", "deploy_onyx.sh", "deploy_mainnet.sh", "gen_testnet_key.sh", "setup_gno_ci.sh", "setup_gitleaks_ci.sh", "setup_semgrep_ci.sh", "parse_package_status.py"]
 VALID_ADDR = "g1" + "a" * 38
 VALID_STORAGE_QUERY = 'height: 0\ndata: "100ugnot"'
 
@@ -1393,6 +1393,71 @@ class ShellScriptTests(unittest.TestCase):
         self.assertIn("refusing to replace", r.stderr)
         self.assertIn("0.0.0", binary.read_text(encoding="utf-8"))
         self.assertEqual(self.log_lines(), [])
+
+    # -- setup_semgrep_ci.sh ---------------------------------------------
+    def fake_venv_python(self, version="1.185.0"):
+        """Stub python3 so `-m venv` fabricates an isolated venv with a Semgrep of `version`."""
+        self.stub(
+            "python3",
+            'if [[ "$1" == "-m" && "$2" == "venv" ]]; then\n'
+            '  venv="$3"\n'
+            '  mkdir -p "$venv/bin"\n'
+            '  cat > "$venv/bin/semgrep" <<\'SEMGREP_STUB_EOF\'\n'
+            '#!/bin/sh\n'
+            f'printf \'%s\\n\' \'{version}\'\n'
+            'SEMGREP_STUB_EOF\n'
+            '  chmod +x "$venv/bin/semgrep"\n'
+            '  printf \'#!/bin/sh\\nexit 0\\n\' > "$venv/bin/python"\n'
+            '  chmod +x "$venv/bin/python"\n'
+            '  exit 0\n'
+            'fi\n'
+            'exec "$REAL_PYTHON" "$@"\n',
+        )
+
+    def test_setup_semgrep_installs_pinned_version_into_isolated_venv(self):
+        install_root = self.root / "gno-install"
+        github_path = self.root / "github-path"
+        github_path.write_text("", encoding="utf-8")
+        self.fake_venv_python()
+        r = self.run_script(
+            "setup_semgrep_ci.sh",
+            GNO_INSTALL_ROOT=str(install_root),
+            GITHUB_PATH=str(github_path),
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Installed Semgrep 1.185.0", r.stdout)
+        self.assertEqual(github_path.read_text(encoding="utf-8"), f"{install_root / 'semgrep-venv' / 'bin'}\n")
+
+    def test_setup_semgrep_reuses_pinned_install_and_exports_ci_path(self):
+        install_root = self.root / "gno-install"
+        bin_dir = install_root / "semgrep-venv" / "bin"
+        bin_dir.mkdir(parents=True)
+        binary = bin_dir / "semgrep"
+        binary.write_text("#!/bin/sh\nprintf '%s\\n' '1.185.0'\n", encoding="utf-8")
+        binary.chmod(0o755)
+        github_path = self.root / "github-path"
+        github_path.write_text("", encoding="utf-8")
+        r = self.run_script(
+            "setup_semgrep_ci.sh",
+            GNO_INSTALL_ROOT=str(install_root),
+            GITHUB_PATH=str(github_path),
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("already installed", r.stdout)
+        self.assertEqual(github_path.read_text(encoding="utf-8"), f"{bin_dir}\n")
+        self.assertEqual(self.log_lines(), [])
+
+    def test_setup_semgrep_refuses_mismatched_existing_install(self):
+        install_root = self.root / "gno-install"
+        bin_dir = install_root / "semgrep-venv" / "bin"
+        bin_dir.mkdir(parents=True)
+        binary = bin_dir / "semgrep"
+        binary.write_text("#!/bin/sh\nprintf '%s\\n' '0.0.0'\n", encoding="utf-8")
+        binary.chmod(0o755)
+        r = self.run_script("setup_semgrep_ci.sh", GNO_INSTALL_ROOT=str(install_root))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("refusing to replace", r.stderr)
+        self.assertIn("0.0.0", binary.read_text(encoding="utf-8"))
 
     def prepare_mainnet_deploy(
         self,

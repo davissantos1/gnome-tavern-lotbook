@@ -15,6 +15,21 @@ ROOT = Path(__file__).resolve().parent.parent
 JOB_ENV_CONTEXTS = frozenset({"github", "needs", "strategy", "matrix", "vars", "secrets", "inputs"})
 
 
+def _recipe(makefile_text, target):
+    """Return the recipe body of one Makefile target (lines until the next blank/target)."""
+    lines = makefile_text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(f"{target}:"))
+    body = [lines[start]]
+    for line in lines[start + 1:]:
+        if line.startswith("\t") or (line and not line.startswith(" ")):
+            if not line.startswith("\t"):
+                break
+            body.append(line)
+        elif not line.strip():
+            break
+    return "\n".join(body)
+
+
 def _job_level_env(path):
     """Return {variable: raw value} for `jobs.<id>.env`, skipping step-level env."""
     values = {}
@@ -113,6 +128,36 @@ class ContinuousIntegrationConfigTests(unittest.TestCase):
         for name, step in (("Setup", setup_step), ("Quality gate", gate_step)):
             with self.subTest(step=name):
                 self.assertIn("GNO_INSTALL_ROOT: ${{ runner.temp }}/gno-toolchain", step)
+
+    def test_setup_target_installs_every_tool_the_security_target_runs(self):
+        # The hosted runner only has what `make setup` installs. On ci/fc7abf239ce5
+        # (run 49700491398) the Quality gate failed with "semgrep: No such file or
+        # directory" because `make security` needed a binary no setup step provided.
+        makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+        setup_recipe = _recipe(makefile, "setup")
+        security_recipe = _recipe(makefile, "security")
+        secrets_recipe = _recipe(makefile, "secrets")
+        self.assertIn("secrets", security_recipe.splitlines()[0])
+        for tool, installer, recipes in (
+            ("gitleaks", "setup_gitleaks_ci.sh", (secrets_recipe,)),
+            ("semgrep", "setup_semgrep_ci.sh", (security_recipe,)),
+        ):
+            with self.subTest(tool=tool):
+                self.assertTrue(any(tool in recipe for recipe in recipes), f"{tool} not run by make security")
+                self.assertIn(installer, setup_recipe)
+                installer_path = ROOT / "scripts" / installer
+                self.assertTrue(installer_path.is_file(), f"{installer} missing")
+                self.assertTrue(os.access(installer_path, os.X_OK), f"{installer} not executable")
+                lint_recipe = _recipe(makefile, "lint")
+                self.assertIn(f"bash -n scripts/{installer}", lint_recipe)
+
+    def test_semgrep_installer_pins_an_exact_version_and_isolates_the_venv(self):
+        script = (ROOT / "scripts/setup_semgrep_ci.sh").read_text(encoding="utf-8")
+        pinned = re.search(r'^readonly VERSION="(\d+\.\d+\.\d+)"$', script, re.MULTILINE)
+        self.assertIsNotNone(pinned, "installer must pin an exact Semgrep version")
+        self.assertIn('"semgrep==$VERSION"', script)
+        self.assertIn("SEMGREP_SEND_METRICS", script)
+        self.assertNotIn("pip install semgrep", script)
 
     def test_ship_waits_for_ci_branch_before_updating_main(self):
         script = (ROOT / "scripts/ship.sh").read_text(encoding="utf-8")
