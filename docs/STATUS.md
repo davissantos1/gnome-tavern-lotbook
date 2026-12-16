@@ -1,5 +1,26 @@
 # Lotbook status
 
+## Semgrep setup hardening raced, Muse round 3 PASS, second green remote CI — 2026-12-16 03:27 UTC
+
+- **Candidate `39769c6`** applies Muse's four round-2 non-blocking notes to the Semgrep CI
+  setup: the managed virtualenv is now checked before any ambient `semgrep` on `PATH` (the
+  hash-locked artifact `make setup` built cannot be shadowed), and tests assert
+  `--only-binary=:all:`, no `GITHUB_PATH` write on all three failure paths, the venv-creation
+  failure cleanup and the post-install wrong-version cleanup. New tests: 134 shell tests (was
+  131); `make test` → `Ran 421 tests in 24.970s`, `OK` plus the full Gno suite `ok` (was 418);
+  `make lint`, `make security` and `git diff --check` exit 0.
+- **Muse round 3 → PASS (technical only)** on `39769c6`
+  (`docs/reviews/2026-12-16_muse_semgrep_setup_review_r3.md`); docs commit `eb8c5e3` records it.
+- **Second green remote CI:** run `49708161345` (`ci/eb8c5e30767e`, commit `eb8c5e3`) finished
+  **success in 12m59s** with `PASS make test`, `PASS make lint`, `PASS make security`,
+  `PASS make mutation` and **`0 falha(s), 0 aviso(s)`**. `scripts/ci_status.py --sha
+  eb8c5e3… --branch ci/eb8c5e30767e` returns `CI green` (exit 0). Nothing was pushed to
+  `main`, deployed, signed, published or submitted.
+- **Onyx read-only balance recheck (03:18 UTC):** replacement address holds `400000000ugnot`
+  (400 GNOT), up from 300 GNOT on 2026-12-15. Onyx deploy blocker is the missing/mismatched
+  key password file (`secrets/keypass`, mode 600); only Davi can create it and approve the
+  broadcast.
+
 ## First green remote CI — 2026-12-16 03:01 UTC
 
 Run `49704398134` (branch `ci/bd8dad178522`, commit `bd8dad1`, whose only non-doc parent is the

@@ -1,5 +1,34 @@
 # Lotbook release gates
 
+## State checked 2026-12-16 03:25 UTC (supersedes the 01:39 block below)
+
+- **Remote CI is readable and green for the previous SHA.** `gh` is authenticated as
+  `davissantos1`, so the old "gh missing/unauthenticated" blocker is stale. Run
+  `49704398134` (branch `ci/bd8dad178522`, commit `bd8dad1`) finished **success** in
+  12m37s with `0 falha(s), 0 aviso(s)`; it was the first green remote CI for this repo.
+- **New reviewed candidate pushed for exact-SHA CI:** code `39769c6` (Muse round-3 PASS,
+  `docs/reviews/2026-12-16_muse_semgrep_setup_review_r3.md`), docs `eb8c5e3`, pushed to
+  `ci/eb8c5e30767e`. Run `49708161345` finished **success in 12m59s** with `0 falha(s),
+  0 aviso(s)` (`PASS make test/lint/security/mutation`); `ci_status.py` returns `CI green`.
+- **Onyx balance rechecked read-only (2026-12-16 03:18 UTC):** the replacement address
+  holds `400000000ugnot` (400 GNOT) on Onyx, up from 300 GNOT on 2026-12-15. That is above
+  the preflight requirement, so funds no longer block the Onyx deployment.
+- **Onyx deployment blocker is the key password file.** The last preflight
+  (2026-12-16 01:58 UTC) stopped at `invalid account password`: `secrets/keypass` (mode 600,
+  or `LOTBOOK_PASSWORD_FILE`) must contain the passphrase chosen for
+  `lotbook-onyx-fresh`. Create it outside the repo or as an ignored `secrets/keypass`,
+  tell the operator only that it is ready (never the password), and the operator can rerun
+  the read-only preflight; only Davi approves the broadcast prompt.
+- **Mainnet** has no faucet and the final GNOT screening cutoff (2026-12-16 01:00 UTC) has
+  passed with no BUIDL on record. A mainnet deployment needs GNOT that Davi obtains from an
+  eligible source; RPC/gnoweb may still be unstable during v1.9.0 infrastructure work.
+- **REV-08 owner actions that remain (deadline 2026-12-17 22:00 BRT / 2026-12-18 01:00 UTC):**
+  (1) create the key password file so the Onyx deploy can be simulated and then broadcast
+  with Davi's approval; (2) make the GitHub repository public and add a license; (3) record
+  the demo video; (4) submit the DoraHacks build with the public repo URL and the deployment
+  evidence, after rechecking the official page. Nothing was signed, deployed, published or
+  submitted by the operator.
+
 ## State checked 2026-12-16 01:39 UTC
 
 - The final GNOT screening cutoff (2026-12-16 01:00 UTC / Dec 15 22:00 BRT)
