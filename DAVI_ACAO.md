@@ -10,9 +10,12 @@
   `docs/reviews/2026-12-16_muse_semgrep_setup_review_r3.md`), docs `eb8c5e3`, pushed to
   `ci/eb8c5e30767e`. Run `49708161345` finished **success in 12m59s** with `0 falha(s),
   0 aviso(s)` (`PASS make test/lint/security/mutation`); `ci_status.py` returns `CI green`.
-- **Onyx balance rechecked read-only (2026-12-16 03:18 UTC):** the replacement address
-  holds `400000000ugnot` (400 GNOT) on Onyx, up from 300 GNOT on 2026-12-15. That is above
-  the preflight requirement, so funds no longer block the Onyx deployment.
+- **Onyx balance rechecked read-only (2026-12-16 03:52 UTC):** the replacement address
+  `g1hjrz8c4f3cmugkzep6p7gpfstkys69unzacjvc` holds **`300000000ugnot` (300 GNOT)** with
+  `sequence: 0`, confirmed in three consecutive queries. **The 400 GNOT written here at 03:18
+  UTC is wrong for this address** and was withdrawn: the `400000000ugnot` belongs to the
+  retired address `g17vlcuv…`. 300 GNOT is still far above the preflight requirement
+  (gas `44000ugnot`, deposit estimate `4220000ugnot`), so funds do not block the deploy.
 - **Onyx deployment blocker is the key password file.** The last preflight
   (2026-12-16 01:58 UTC) stopped at `invalid account password`: `secrets/keypass` (mode 600,
   or `LOTBOOK_PASSWORD_FILE`) must contain the passphrase chosen for

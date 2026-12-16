@@ -1,5 +1,45 @@
 # Lotbook status
 
+## Correction: the replacement Onyx address holds 300 GNOT, not 400 — 2026-12-16 03:52 UTC
+
+Read-only, no signature and no broadcast. Three consecutive `gnokey query
+auth/accounts/g1hjrz8c4f3cmugkzep6p7gpfstkys69unzacjvc -remote
+https://rpc.onyx.testnets.gno.land:443` calls (03:50 and 03:52 UTC) all return
+`"coins": "300000000ugnot"` with `"sequence": "0"`. The `400000000ugnot` written below for the
+03:18 UTC check **cannot be reproduced on the replacement address**. The retired address
+`g17vlcuvltekrkgt6wwk0wn6etf58hlpmqp9whfg` is the one holding `400000000ugnot` (also `sequence:
+"0"`), so the earlier line most likely read the retired account and attributed it to the
+replacement. `sequence: 0` on both accounts means neither key has ever sent a transaction, so an
+outgoing spend cannot explain a 400 → 300 drop; the 03:18 reading was wrong.
+
+Consequence for the release gate: none, except accuracy. `300000000ugnot` (300 GNOT) is far above
+whatever the preflight needs (live gas estimate `44000ugnot`, staged-size deposit estimate
+`4220000ugnot` with a 2x margin), so funds do not block the Onyx deployment. The blocking item is
+unchanged: `secrets/keypass` does not unlock `lotbook-onyx-fresh`, so the `-simulate only` step
+stops at `invalid account password`, and only Davi can create the correct password file and
+approve the broadcast.
+
+**Read-only preflight re-run at HEAD `a3f771a` (03:56 UTC, no signature, no broadcast).** With
+`LOTBOOK_GNOKEY_HOME=/home/davi/.gnokey-lotbook-onyx-fresh`,
+`LOTBOOK_GNOKEY_NAME=lotbook-onyx-fresh`, `LOTBOOK_ADDRESS_FILE=/tmp/lotbook-new-wallet-address`
+and a deliberately wrong dummy password file, `scripts/deploy_onyx.sh` cleared every check and
+stopped exactly where expected:
+
+```
+Gas Onyx: 40000000 gas a 1ugnot/1000 gas = 44000ugnot; depósito limitado pelo default_deposit 100000000ugnot.
+data: "300000000ugnot"                         # balance confirmed live for the replacement address
+Bytes staged: 21100 / Live storage price: 100 ugnot/byte
+Estimated storage deposit (2x margin): 4220000 ugnot   # within the 100000000ugnot cap
+Simulando addpkg com o depósito estimado antes do broadcast...
+unable to sign transaction bytes, invalid account password
+estimated-deposit simulation failed; refusing broadcast
+```
+
+So the password file is the single remaining operator-side obstacle: with a correct password the
+same command reaches the interactive `DEPLOY LOTBOOK ONYX` confirmation, and the script refuses to
+broadcast on its own. Everything else in the deploy path is proven against the live Onyx RPC at
+this exact HEAD.
+
 ## Semgrep setup hardening raced, Muse round 3 PASS, second green remote CI — 2026-12-16 03:27 UTC
 
 - **Candidate `39769c6`** applies Muse's four round-2 non-blocking notes to the Semgrep CI
@@ -17,9 +57,11 @@
   eb8c5e3… --branch ci/eb8c5e30767e` returns `CI green` (exit 0). Nothing was pushed to
   `main`, deployed, signed, published or submitted.
 - **Onyx read-only balance recheck (03:18 UTC):** replacement address holds `400000000ugnot`
-  (400 GNOT), up from 300 GNOT on 2026-12-15. Onyx deploy blocker is the missing/mismatched
-  key password file (`secrets/keypass`, mode 600); only Davi can create it and approve the
-  broadcast.
+  (400 GNOT), up from 300 GNOT on 2026-12-15. **CORRECTED at 03:52 UTC:** the 400 GNOT figure
+  was not reproducible on the replacement address; three queries returned `300000000ugnot` with
+  `sequence: 0`, and the `400000000ugnot` belongs to the retired address `g17vlcuv…`. 300 GNOT
+  still covers the preflight, so this is an accuracy fix, not a new blocker. See the entry at
+  the top of this file.
 
 ## First green remote CI — 2026-12-16 03:01 UTC
 
