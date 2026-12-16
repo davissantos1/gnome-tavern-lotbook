@@ -181,6 +181,17 @@ func TestRenderRejectsHostilePaths(cur realm, t *testing.T) {
 	}
 }
 
+func TestRenderRejectsOversizedPaths(cur realm, t *testing.T) {
+	path := strings.Repeat("9", 33)
+	if got := Render(path); got != "Lotbook: invalid path." {
+		t.Fatalf("oversized path response: got %q", got)
+	}
+	boundary := strings.Repeat("9", 32)
+	if got := Render(boundary); got != "Lotbook: unknown path." {
+		t.Fatalf("maximum-size path response: got %q", got)
+	}
+}
+
 // A link to "/lot/1" leaves the realm in gnoweb (HTTP 400 on gnodev 1.8.0).
 func TestLinksStayInsideTheRealm(cur realm, t *testing.T) {
 	defer resetTestState()

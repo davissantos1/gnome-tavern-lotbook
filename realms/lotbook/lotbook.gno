@@ -18,6 +18,8 @@ const ugnot = "ugnot"
 const antiSnipeWindowSec int64 = 120
 const antiSnipeExtensionSec int64 = 120
 const minimumSealedRevealDurationSec int64 = 300
+const maxSealedBidSaltBytes = 256
+const maxRenderPathBytes = 32
 
 const historyWindow = 128
 const catalogPageSize = 50
@@ -202,10 +204,13 @@ func CreateSealedLot(cur realm, title, description string, reserve, deposit, com
 }
 
 // SealedBidCommitment returns the SHA-256 commitment expected by CommitSealedBid.
-// Keep the salt secret and use a fresh, high-entropy value for every lot.
+// Keep the salt secret, unique, and high-entropy; salts are limited to 256 bytes.
 func SealedBidCommitment(lotID int, bidder address, amount int64, salt string) string {
 	if amount <= 0 || strings.TrimSpace(salt) == "" {
 		panic("invalid sealed bid")
+	}
+	if len(salt) > maxSealedBidSaltBytes {
+		panic("sealed bid salt too long")
 	}
 	preimage := "lotbook-sealed-v1|" + strconv.Itoa(lotID) + "|" + bidder.String() + "|" + strconv.FormatInt(amount, 10) + "|" + salt
 	digest := sha256.Sum256([]byte(preimage))
@@ -530,6 +535,9 @@ func escapeLeadingBlockMarker(value string) string {
 
 // Render serves the catalog, older catalog pages, and lot details.
 func Render(path string) string {
+	if len(path) > maxRenderPathBytes {
+		return "Lotbook: invalid path."
+	}
 	path = strings.Trim(path, "/")
 	if path == "" || path == "catalog" {
 		return renderCatalog(1)

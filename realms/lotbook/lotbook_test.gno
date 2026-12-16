@@ -19,6 +19,23 @@ var (
 	bidder3 address = "g1wdjkuer9wge97h6lta047h6lta047h6ltdddd"
 )
 
+type panicResult struct {
+	value any
+}
+
+func (p *panicResult) Set(value any) {
+	p.value = value
+}
+
+func catchPanic(fn func()) any {
+	var result panicResult
+	func() {
+		defer testing.Recover(&result)
+		fn()
+	}()
+	return result.value
+}
+
 func resetTestState() {
 	nextID = 1
 	lots = make(map[int]*Lot)
@@ -771,6 +788,68 @@ func TestSealedBidRejectsLateCommitAndInvalidRevealWithoutConsumingReveal(cur re
 	RevealSealedBid(cross(cur), id, 15, "boundary-salt")
 	if !sealedBids[id][bidder1].Revealed || sealedBids[id][bidder1].Amount != 15 {
 		t.Fatal("valid reveal was not accepted after rejected attempts")
+	}
+}
+
+func TestSealedBidSaltHasByteLimit(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateSealedLot(cross(cur), "Sealed salt limit", "", 10, 300, 60, 300)
+	maxSalt := strings.Repeat("s", 256)
+	commitment := SealedBidCommitment(id, bidder1, 15, maxSalt)
+
+	// A 256-byte salt is accepted at the boundary and can be revealed.
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(300))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(300))
+	CommitSealedBid(cross(cur), id, commitment)
+	lots[id].CommitEndsAt = time.Now().Unix() - 1
+	tooLongSalt := strings.Repeat("s", 257)
+	if got := catchPanic(func() { SealedBidCommitment(id, bidder1, 15, tooLongSalt) }); got != "sealed bid salt too long" {
+		t.Fatalf("oversized commitment salt panic: got %v", got)
+	}
+	maxMultibyteSalt := strings.Repeat("é", 128)
+	if commitment := SealedBidCommitment(id, bidder1, 15, maxMultibyteSalt); len(commitment) != 64 {
+		t.Fatalf("256-byte multibyte salt produced an invalid commitment: %q", commitment)
+	}
+	tooLongMultibyteSalt := strings.Repeat("é", 129)
+	if got := catchPanic(func() { SealedBidCommitment(id, bidder1, 15, tooLongMultibyteSalt) }); got != "sealed bid salt too long" {
+		t.Fatalf("oversized multibyte salt panic: got %v", got)
+	}
+	uassert.AbortsWithMessage(t, cur, "sealed bid salt too long", func() {
+		RevealSealedBid(cross(cur), id, 15, tooLongSalt)
+	})
+	if sealedBids[id][bidder1].Revealed {
+		t.Fatal("oversized salt consumed the reveal")
+	}
+	RevealSealedBid(cross(cur), id, 15, maxSalt)
+	if !sealedBids[id][bidder1].Revealed {
+		t.Fatal("maximum-size salt was not accepted")
+	}
+}
+
+func TestSealedBidAtReserveIsValid(cur realm, t *testing.T) {
+	defer resetTestState()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	id := CreateSealedLot(cross(cur), "Sealed reserve boundary", "", 10, 20, 60, 300)
+	secret := "exact-reserve-salt"
+	testing.SetRealm(testing.NewUserRealm(bidder1))
+	testing.SetOriginSend(ugnotCoins(20))
+	testing.IssueCoins(pkgAddr(), ugnotCoins(20))
+	CommitSealedBid(cross(cur), id, SealedBidCommitment(id, bidder1, 10, secret))
+	lots[id].CommitEndsAt = time.Now().Unix() - 1
+	RevealSealedBid(cross(cur), id, 10, secret)
+	if lot := GetLot(id); lot.HighestBid != 10 || lot.HighestBidder != bidder1 {
+		t.Fatal("bid at reserve was not selected as the current high bid")
+	}
+	lots[id].RevealEndsAt = time.Now().Unix() - 1
+	testing.SetRealm(testing.NewUserRealm(seller))
+	SettleSealedLot(cross(cur), id)
+	if got := banker.NewBanker(banker.BankerTypeRealmSend, cur).GetCoins(seller).AmountOf(ugnot); got != 10 {
+		t.Fatalf("sealed seller payout at exact reserve: got %d want 10", got)
+	}
+	if PendingOf(bidder1) != 10 {
+		t.Fatalf("sealed bidder refund at exact reserve: got %d want 10", PendingOf(bidder1))
 	}
 }
 
