@@ -121,6 +121,17 @@ The hackathon requires a live realm on [Onyx](https://docs.gno.land/resources/gn
 
 The testnet key, if present, is stored under `secrets/` (gitignored, mode 600). Never share the mnemonic or password in chat or commit them to git.
 
+For a replacement keybase outside the repository, keep the keybase directory
+mode `700` and password file mode `600`. Both deploy scripts accept
+`LOTBOOK_GNOKEY_HOME`, `LOTBOOK_GNOKEY_NAME`, `LOTBOOK_ADDRESS_FILE`, and
+`LOTBOOK_PASSWORD_FILE`. Keep the address and password files outside the repo;
+the scripts enforce those permissions. Run the scripts from Bash with these
+variables set in the environment. The scripts read the password from the file
+through stdin and never print it. For example, point the variables at the new
+keybase and locally created files, then run `./scripts/deploy_onyx.sh`; it
+performs the normal live checks and asks for the explicit deployment phrase
+before broadcasting.
+
 The current Onyx script checks the observed RPC balance before broadcasting one `addpkg` transaction. It derives the balance threshold from the live gas price plus a two-times staged-byte storage estimate; the live `default_deposit` parameter is a ceiling for that estimate. The 4,050,000 ugnot figure was a prior network estimate, not a fixed script threshold or a mainnet estimate. Mainnet deployment checks the current gas price, deposit ceiling and storage price, then simulates the exact package before any broadcast.
 
 Run `./scripts/deploy_mainnet.sh` for a mainnet-only simulation. It checks the live mainnet fee, deposit limit, balance and address namespace, then prints the estimated cost without broadcasting. The separate `--broadcast` mode requires the simulated balance plus a fee buffer and the phrase `DEPLOY LOTBOOK MAINNET PERMANENTLY`; the script rechecks balance and package-path occupancy immediately before sending.

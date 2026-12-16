@@ -100,6 +100,7 @@ class ShellScriptTests(unittest.TestCase):
             "STUB_STDIN": str(self.stub_stdin),
             "STUB_PKG_STATUS": "absent",
             "STUB_PKG_RC": "0",
+            "STUB_KEY_LIST": f"0. lotbook-onyx (local) - addr: {VALID_ADDR} pub: gpub1stub",
             "REAL_PYTHON": sys.executable,
         }
         env.update(extra)
@@ -113,6 +114,8 @@ class ShellScriptTests(unittest.TestCase):
 
     def stub(self, name, body):
         path = self.bin / name
+        if name == "gnokey" and '[[ "$1" == "list" ]]' not in body:
+            body = 'if [[ "$1" == "list" ]]; then printf "%s\\n" "$STUB_KEY_LIST"; exit 0; fi\n' + body
         path.write_text("#!/bin/bash\n" + body, encoding="utf-8")
         path.chmod(path.stat().st_mode | stat.S_IXUSR)
 
@@ -125,6 +128,20 @@ class ShellScriptTests(unittest.TestCase):
             text=True,
             timeout=60,
             env=self.env(**extra_env),
+        )
+
+    def run_script_through_repo_symlink(self, name):
+        alias = self.root.parent / (self.root.name + "-alias")
+        alias.symlink_to(self.root, target_is_directory=True)
+        env = self.env(PWD=str(alias))
+        return subprocess.run(
+            ["bash", str(alias / "scripts" / name)],
+            cwd=alias,
+            input="",
+            capture_output=True,
+            text=True,
+            timeout=60,
+            env=env,
         )
 
     def log_lines(self):
@@ -167,6 +184,8 @@ class ShellScriptTests(unittest.TestCase):
         self.write_secret("address", VALID_ADDR + "\n")
         self.write_secret("keypass", "fake-pass\n")
         (self.root / "secrets" / "gnokey").mkdir(exist_ok=True)
+        (self.root / "secrets" / "gnokey").chmod(0o700)
+        (self.root / "secrets" / "gnokey").chmod(0o700)
         gas_price_arg = shlex.quote(gas_price_output + "\n")
         deposit_arg = shlex.quote(deposit_output + "\n")
         storage_price_arg = shlex.quote(storage_price_output + "\n")
@@ -190,7 +209,7 @@ class ShellScriptTests(unittest.TestCase):
             '  esac\n'
             f"  printf '%s\\n' '{balance_output}'\n"
             f"  exit {balance_rc}\n"
-            'elif [[ "$1" == "maketx" ]]; then if [[ " $* " == *" -simulate only "* ]]; then printf \'OK!\\nGAS WANTED: 40000000\\nGAS USED: 30000\\nHEIGHT:     0\\nTX HASH:    \\n\'; elif [[ "${BROADCAST_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$BROADCAST_RESPONSE"; else printf \'OK!\\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\\n\'; fi; exit 0\n'
+            'elif [[ "$1" == "maketx" ]]; then cat >> "$STUB_STDIN"; if [[ " $* " == *" -simulate only "* ]]; then printf \'OK!\\nGAS WANTED: 40000000\\nGAS USED: 30000\\nHEIGHT:     0\\nTX HASH:    \\n\'; elif [[ "${BROADCAST_RESPONSE+x}" == "x" ]]; then printf \'%s\' "$BROADCAST_RESPONSE"; else printf \'OK!\\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\\n\'; fi; exit 0\n'
             "fi\n",
         )
 
@@ -206,6 +225,125 @@ class ShellScriptTests(unittest.TestCase):
         r = self.run_script("deploy_onyx.sh")
         self.assertEqual(r.returncode, 1)
         self.assertIn("bloqueado", r.stderr)
+
+    def test_deploy_onyx_accepts_external_fresh_wallet_paths(self):
+        self.prepare_deploy()
+        (self.root / "secrets" / "address").unlink()
+        (self.root / "secrets" / "keypass").unlink()
+        shutil.rmtree(self.root / "secrets" / "gnokey")
+        with tempfile.TemporaryDirectory(prefix="wallet test ") as external_dir:
+            external = Path(external_dir)
+            key_home = external / "gnokey-fresh"
+            key_home.mkdir()
+            key_home.chmod(0o700)
+            address_file = external / "address"
+            address_file.write_text(VALID_ADDR + "\n", encoding="utf-8")
+            password_file = external / "password"
+            password_file.write_text("fake-pass\n", encoding="utf-8")
+            password_file.chmod(0o600)
+            r = self.run_script(
+                "deploy_onyx.sh",
+                stdin="DEPLOY LOTBOOK ONYX\n",
+                LOTBOOK_GNOKEY_HOME=str(key_home),
+                LOTBOOK_GNOKEY_NAME="lotbook-onyx-fresh",
+                LOTBOOK_ADDRESS_FILE=str(address_file),
+                LOTBOOK_PASSWORD_FILE=str(password_file),
+                STUB_KEY_LIST=f"0. lotbook-onyx-fresh (local) - addr: {VALID_ADDR} pub: gpub1stub",
+            )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = [line for line in self.log_lines() if line.startswith("gnokey maketx addpkg")]
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(all(f"-home {key_home}" in line for line in calls))
+        self.assertTrue(all("lotbook-onyx-fresh" in line for line in calls))
+        self.assertNotIn("fake-pass", "\n".join(self.log_lines()))
+        self.assertIn("fake-pass", self.stub_stdin.read_text(encoding="utf-8"))
+
+    def test_deploy_onyx_rejects_group_readable_password_file(self):
+        self.prepare_deploy()
+        password_file = self.root / "secrets" / "keypass"
+        password_file.chmod(0o640)
+        r = self.run_script("deploy_onyx.sh")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("password file permissions", r.stderr)
+        self.assertEqual(self.log_lines(), [])
+
+    def test_deploy_onyx_rejects_insecure_keybase_directory(self):
+        self.prepare_deploy()
+        (self.root / "secrets" / "gnokey").chmod(0o755)
+        r = self.run_script("deploy_onyx.sh")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("keybase directory permissions", r.stderr)
+        self.assertEqual(self.log_lines(), [])
+
+    def test_deploy_onyx_rejects_key_address_mismatch(self):
+        self.prepare_deploy()
+        r = self.run_script(
+            "deploy_onyx.sh",
+            STUB_KEY_LIST="0. lotbook-onyx (local) - addr: g1" + "b" * 38 + " pub: gpub1stub",
+        )
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("key name/address do not match", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey query") for line in self.log_lines()))
+
+    def test_deploy_onyx_rejects_flag_like_key_name(self):
+        self.prepare_deploy()
+        r = self.run_script("deploy_onyx.sh", LOTBOOK_GNOKEY_NAME="--broadcast")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("invalid key name", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey query") for line in self.log_lines()))
+
+    def test_deploy_onyx_rejects_unignored_symlink_secret_inside_repository(self):
+        self.prepare_deploy()
+        (self.root / ".gitignore").write_text("", encoding="utf-8")
+        (self.root / "secrets" / "address").unlink()
+        (self.root / "secrets" / "keypass").unlink()
+        shutil.rmtree(self.root / "secrets" / "gnokey")
+        with tempfile.TemporaryDirectory() as external_dir:
+            external = Path(external_dir)
+            key_home = external / "gnokey"
+            key_home.mkdir(mode=0o700)
+            target_address = external / "address"
+            target_address.write_text(VALID_ADDR + "\n", encoding="utf-8")
+            password_file = external / "password"
+            password_file.write_text("fake-pass\n", encoding="utf-8")
+            password_file.chmod(0o600)
+            address_link = self.root / "secrets" / "address-link"
+            address_link.symlink_to(target_address)
+            r = self.run_script(
+                "deploy_onyx.sh",
+                LOTBOOK_GNOKEY_HOME=str(key_home),
+                LOTBOOK_PASSWORD_FILE=str(password_file),
+                LOTBOOK_ADDRESS_FILE=str(address_link),
+            )
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("bloqueado", r.stderr)
+        self.assertEqual(self.log_lines(), [])
+
+    def test_deploy_onyx_fails_closed_when_realpath_fails(self):
+        self.prepare_deploy()
+        realpath_stub = self.bin / "realpath"
+        realpath_stub.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        realpath_stub.chmod(0o700)
+        r = self.run_script("deploy_onyx.sh")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("bloqueado", r.stderr)
+        self.assertEqual(self.log_lines(), [])
+
+    def test_deploy_onyx_rejects_keybase_at_repository_root(self):
+        self.prepare_deploy()
+        self.root.chmod(0o700)
+        r = self.run_script("deploy_onyx.sh", LOTBOOK_GNOKEY_HOME=str(self.root))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("bloqueado", r.stderr)
+        self.assertEqual(self.log_lines(), [])
+
+    def test_deploy_onyx_rejects_unignored_secret_via_symlinked_checkout(self):
+        self.prepare_deploy()
+        (self.root / ".gitignore").write_text("", encoding="utf-8")
+        r = self.run_script_through_repo_symlink("deploy_onyx.sh")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("bloqueado", r.stderr)
+        self.assertEqual(self.log_lines(), [])
 
     def test_deploy_cancels_when_balance_query_fails(self):
         self.prepare_deploy(balance_output="boom", balance_rc=1)
@@ -546,6 +684,8 @@ class ShellScriptTests(unittest.TestCase):
         self.write_secret("address", VALID_ADDR + "\n")
         self.write_secret("keypass", "fake-pass\n")
         (self.root / "secrets" / "gnokey").mkdir(exist_ok=True)
+        (self.root / "secrets" / "gnokey").chmod(0o700)
+        (self.root / "secrets" / "gnokey").chmod(0o700)
         gas_price_arg = shlex.quote(gas_price_output + "\n")
         deposit_arg = shlex.quote(deposit_output + "\n")
         storage_price_arg = shlex.quote(storage_price_output + "\n")
@@ -799,6 +939,7 @@ class ShellScriptTests(unittest.TestCase):
         self.write_secret("address", VALID_ADDR + "\n")
         self.write_secret("keypass", "fake-pass\n")
         (self.root / "secrets" / "gnokey").mkdir(exist_ok=True)
+        (self.root / "secrets" / "gnokey").chmod(0o700)
         balance_output = shlex.quote(f'height: 0\ndata: "{balance}"\n')
         path_output = shlex.quote(
             qpaths_response if qpaths_response is not None else f'height: 0\ndata: "{paths}"\n'
@@ -850,6 +991,124 @@ class ShellScriptTests(unittest.TestCase):
             'else printf \'OK!\\nTX HASH: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\\n\'; fi; fi\n'
             'fi\n',
         )
+
+    def test_mainnet_simulation_accepts_external_fresh_wallet_paths(self):
+        self.prepare_mainnet_deploy_with_storage_price()
+        (self.root / "secrets" / "address").unlink()
+        (self.root / "secrets" / "keypass").unlink()
+        shutil.rmtree(self.root / "secrets" / "gnokey")
+        with tempfile.TemporaryDirectory(prefix="wallet test ") as external_dir:
+            external = Path(external_dir)
+            key_home = external / "gnokey-fresh"
+            key_home.mkdir()
+            key_home.chmod(0o700)
+            address_file = external / "address"
+            address_file.write_text(VALID_ADDR + "\n", encoding="utf-8")
+            password_file = external / "password"
+            password_file.write_text("fake-pass\n", encoding="utf-8")
+            password_file.chmod(0o600)
+            r = self.run_script(
+                "deploy_mainnet.sh",
+                LOTBOOK_GNOKEY_HOME=str(key_home),
+                LOTBOOK_GNOKEY_NAME="lotbook-onyx-fresh",
+                LOTBOOK_ADDRESS_FILE=str(address_file),
+                LOTBOOK_PASSWORD_FILE=str(password_file),
+                STUB_KEY_LIST=f"0. lotbook-onyx-fresh (local) - addr: {VALID_ADDR} pub: gpub1stub",
+            )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = [line for line in self.log_lines() if line.startswith("gnokey maketx addpkg")]
+        self.assertTrue(calls)
+        self.assertTrue(all(f"-home {key_home}" in line for line in calls))
+        self.assertTrue(all("lotbook-onyx-fresh" in line for line in calls))
+        self.assertNotIn("fake-pass", "\n".join(self.log_lines()))
+        self.assertIn("fake-pass", self.stub_stdin.read_text(encoding="utf-8"))
+
+    def test_mainnet_rejects_key_address_mismatch(self):
+        self.prepare_mainnet_deploy_with_storage_price()
+        r = self.run_script(
+            "deploy_mainnet.sh",
+            STUB_KEY_LIST="0. lotbook-onyx (local) - addr: g1" + "b" * 38 + " pub: gpub1stub",
+        )
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("key name/address do not match", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey query") for line in self.log_lines()))
+
+    def test_mainnet_rejects_unignored_symlink_secret_inside_repository(self):
+        self.prepare_mainnet_deploy_with_storage_price()
+        (self.root / ".gitignore").write_text("", encoding="utf-8")
+        (self.root / "secrets" / "address").unlink()
+        (self.root / "secrets" / "keypass").unlink()
+        shutil.rmtree(self.root / "secrets" / "gnokey")
+        with tempfile.TemporaryDirectory() as external_dir:
+            external = Path(external_dir)
+            key_home = external / "gnokey"
+            key_home.mkdir(mode=0o700)
+            target_address = external / "address"
+            target_address.write_text(VALID_ADDR + "\n", encoding="utf-8")
+            password_file = external / "password"
+            password_file.write_text("fake-pass\n", encoding="utf-8")
+            password_file.chmod(0o600)
+            address_link = self.root / "secrets" / "address-link"
+            address_link.symlink_to(target_address)
+            r = self.run_script(
+                "deploy_mainnet.sh",
+                LOTBOOK_GNOKEY_HOME=str(key_home),
+                LOTBOOK_PASSWORD_FILE=str(password_file),
+                LOTBOOK_ADDRESS_FILE=str(address_link),
+            )
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("blocked", r.stderr)
+        self.assertEqual(self.log_lines(), [])
+
+    def test_mainnet_fails_closed_when_realpath_fails(self):
+        self.prepare_mainnet_deploy_with_storage_price()
+        realpath_stub = self.bin / "realpath"
+        realpath_stub.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        realpath_stub.chmod(0o700)
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("blocked", r.stderr)
+        self.assertEqual(self.log_lines(), [])
+
+    def test_mainnet_rejects_keybase_at_repository_root(self):
+        self.prepare_mainnet_deploy_with_storage_price()
+        self.root.chmod(0o700)
+        r = self.run_script("deploy_mainnet.sh", LOTBOOK_GNOKEY_HOME=str(self.root))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("blocked", r.stderr)
+        self.assertEqual(self.log_lines(), [])
+
+    def test_mainnet_rejects_unignored_secret_via_symlinked_checkout(self):
+        self.prepare_mainnet_deploy_with_storage_price()
+        (self.root / ".gitignore").write_text("", encoding="utf-8")
+        r = self.run_script_through_repo_symlink("deploy_mainnet.sh")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("blocked", r.stderr)
+        self.assertEqual(self.log_lines(), [])
+
+    def test_mainnet_rejects_flag_like_key_name(self):
+        self.prepare_mainnet_deploy_with_storage_price()
+        r = self.run_script("deploy_mainnet.sh", LOTBOOK_GNOKEY_NAME="--broadcast")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("invalid key name", r.stderr)
+        self.assertFalse(any(line.startswith("gnokey query") for line in self.log_lines()))
+
+    def test_mainnet_rejects_group_readable_password_file(self):
+        self.prepare_mainnet_deploy_with_storage_price()
+        password_file = self.root / "secrets" / "keypass"
+        password_file.chmod(0o640)
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("password file permissions", r.stderr)
+        self.assertEqual(self.log_lines(), [])
+
+    def test_mainnet_rejects_insecure_keybase_directory(self):
+        self.prepare_mainnet_deploy_with_storage_price()
+        (self.root / "secrets" / "gnokey").chmod(0o755)
+        r = self.run_script("deploy_mainnet.sh")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("keybase directory permissions", r.stderr)
+        self.assertEqual(self.log_lines(), [])
 
     def test_mainnet_deploy_estimates_deposit_when_no_cost_markers(self):
         """Test that mainnet estimates deposit when simulation omits STORAGE FEE/TOTAL TX COST (gnokey v1.8.1)."""
@@ -1147,6 +1406,7 @@ class ShellScriptTests(unittest.TestCase):
         self.write_secret("address", VALID_ADDR + "\n")
         self.write_secret("keypass", "fake-pass\n")
         (self.root / "secrets" / "gnokey").mkdir(exist_ok=True)
+        (self.root / "secrets" / "gnokey").chmod(0o700)
         balance_output = shlex.quote(f'height: 0\ndata: "{balance}"\n')
         path_output = shlex.quote(
             qpaths_response if qpaths_response is not None else f'height: 0\ndata: "{paths}"\n'

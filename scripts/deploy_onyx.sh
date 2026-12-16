@@ -9,10 +9,10 @@ source scripts/env.sh
 
 readonly CHAIN_ID="onyx-1"
 readonly RPC="https://rpc.onyx.testnets.gno.land:443"
-readonly KEY_HOME="$(pwd)/secrets/gnokey"
-readonly KEY_NAME="lotbook-onyx"
-readonly ADDR_FILE="secrets/address"
-readonly PASS_FILE="secrets/keypass"
+readonly KEY_HOME="${LOTBOOK_GNOKEY_HOME:-$(pwd)/secrets/gnokey}"
+readonly KEY_NAME="${LOTBOOK_GNOKEY_NAME:-lotbook-onyx}"
+readonly ADDR_FILE="${LOTBOOK_ADDRESS_FILE:-secrets/address}"
+readonly PASS_FILE="${LOTBOOK_PASSWORD_FILE:-secrets/keypass}"
 readonly SRC_DIR="$(pwd)/realms/lotbook"
 # Gas and deposit come from the live Onyx RPC at run time, never from a local
 # measurement. The local gnodev 1.8.0 run (scripts/smoke_local.py) needed
@@ -30,12 +30,40 @@ for file in "$ADDR_FILE" "$PASS_FILE"; do
     exit 1
   fi
 done
+password_mode="$(stat -c '%a' -- "$PASS_FILE")"
+if [[ ! "$password_mode" =~ ^[0-7]{3,4}$ ]] || (( (8#$password_mode & 077) != 0 )); then
+  echo "password file permissions are too broad; use mode 600" >&2
+  exit 1
+fi
 if [[ ! -d "$KEY_HOME" || ! -f "$SRC_DIR/lotbook.gno" ]]; then
   echo "keybase local ou pacote Lotbook ausente" >&2
   exit 1
 fi
-for secret_path in secrets/gnokey secrets/keypass secrets/address; do
-  if ! git check-ignore -q "$secret_path"; then
+keybase_mode="$(stat -c '%a' -- "$KEY_HOME")"
+if [[ ! "$keybase_mode" =~ ^[0-7]{3,4}$ ]] || (( (8#$keybase_mode & 077) != 0 )); then
+  echo "keybase directory permissions are too broad; use mode 700" >&2
+  exit 1
+fi
+check_secret_path_ignored() {
+  local secret_path="$1" path lexical_path resolved_path repo_root
+  if ! repo_root="$(pwd -P)"; then
+    return 1
+  fi
+  if ! lexical_path="$(realpath -sm -- "$secret_path")" || ! resolved_path="$(realpath -m -- "$secret_path")"; then
+    return 1
+  fi
+  for path in "$lexical_path" "$resolved_path"; do
+    case "$path" in
+      "$repo_root"|"$repo_root"/*)
+        if ! git check-ignore -q -- "${path#"$repo_root/"}"; then
+          return 1
+        fi
+        ;;
+    esac
+  done
+}
+for secret_path in "$KEY_HOME" "$PASS_FILE" "$ADDR_FILE"; do
+  if ! check_secret_path_ignored "$secret_path"; then
     echo "bloqueado: confira o .gitignore para secrets/ antes do deploy" >&2
     exit 1
   fi
@@ -44,6 +72,19 @@ done
 address="$(tr -d '[:space:]' < "$ADDR_FILE")"
 if [[ ! "$address" =~ ^g1[0-9a-z]+$ ]]; then
   echo "endereço público inválido em secrets/address" >&2
+  exit 1
+fi
+if [[ ! "$KEY_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
+  echo "invalid key name; use only letters, digits, dot, underscore or hyphen" >&2
+  exit 1
+fi
+key_listing="$(gnokey list -home "$KEY_HOME" 2>/dev/null)" || {
+  echo "could not read local keybase; deploy cancelled" >&2
+  exit 1
+}
+key_address="$(printf '%s\n' "$key_listing" | awk -v key="$KEY_NAME" 'index($0, ". " key " (") { if (match($0, /addr: [^[:space:]]+/)) print substr($0, RSTART + 6, RLENGTH - 6) }')"
+if [[ "$key_address" != "$address" ]]; then
+  echo "key name/address do not match; deploy cancelled" >&2
   exit 1
 fi
 pkgpath="gno.land/r/${address}/lotbook"
