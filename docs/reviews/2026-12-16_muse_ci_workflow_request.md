@@ -1,3 +1,8 @@
+construtor: OpenCode (operador)
+revisor: Muse
+marco: ci-workflow-load-failure
+data: 2026-12-16
+---
 Read-only adversarial technical review. You are the reviewer, not the author.
 
 MANDATE (hard limits): read files only. Do not edit, create or delete files. Do not run
