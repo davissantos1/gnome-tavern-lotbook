@@ -1,5 +1,27 @@
 # Lotbook status
 
+## CI workflow rejected by GitHub — 2026-12-16 02:15 UTC
+
+The first remote CI run (push of `933da81` to private branch `ci/933da81`) completed in 0 s with
+**zero jobs**, and GitHub listed it as `.github/workflows/ci.yml` instead of `CI` — its signal that
+the workflow file was rejected at load time
+(https://github.com/davissantos1/gnome-tavern-lotbook/actions/runs/49695951018; the `Security`
+workflow from the same push ran normally). Cause found by comparing the two files against the
+official context-availability table: `jobs.build.env.GNO_INSTALL_ROOT: ${{ runner.temp }}/gno-toolchain`
+used the `runner` context, which is not allowed in `jobs.<job_id>.env` (only `github`, `needs`,
+`strategy`, `matrix`, `vars`, `secrets`, `inputs` are; `runner` exists for step-level keys). The
+toolchain root now sits on the two steps that need it (`make setup` and
+`python3 scripts/gate_check.py --ci --run`), where `runner.temp` is legal and resolves to the same
+path on the same runner, so behaviour is unchanged.
+
+Regression tests: `tests/test_ci_ship_config.py::test_job_level_env_uses_only_contexts_github_allows`
+parses `jobs.*.env` and fails on step-only contexts (it reproduced the defect before the fix), and
+`::test_gno_toolchain_root_reaches_the_setup_and_gate_steps` keeps the variable on both steps.
+Verification on this candidate: `make test` **410 Python tests OK** plus the full Gno suite
+(`ok .`), `make lint` exit 0, `git diff --check` exit 0, `gate_check.py --root . --full` **2
+failures / 0 warnings** (remote `main` has no CI run yet; REV-08 open). No transaction, deploy,
+publication or submission.
+
 ## Current checkpoint — 2026-12-16 01:58 UTC
 
 The final GNOT screening cutoff (2026-12-16 01:00 UTC / Dec 15 22:00 BRT) has passed. Davi confirmed on 2026-12-16 that no DoraHacks BUIDL exists; this session has no new evidence of Onyx GPAS, initial screening, organizer exception, mainnet funding, or deployment. Prize eligibility is therefore unconfirmed and may have lapsed. The recorded final submission deadline remains 2026-12-18 01:00 UTC / Dec 17 22:00 BRT; recheck the official event page before acting. The official Gno.land account reports that mainnet v1.9.0 resumed, but gnoweb, RPC, and indexer services may be temporarily unavailable during infrastructure work. This does not establish the cause of our DNS failure. Evidence: `REGRAS_OFICIAIS.md`; official timeline at https://www.teapawt.org/_gnoland (checked 2026-12-16 01:42 UTC, lines 50–54); current time from `clock__curr_time` at 2026-12-16 01:58 UTC.

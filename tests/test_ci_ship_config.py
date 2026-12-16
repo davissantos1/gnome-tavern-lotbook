@@ -1,10 +1,42 @@
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# Contexts GitHub accepts in `jobs.<job_id>.env`
+# (https://docs.github.com/en/actions/reference/accessing-contextual-information-about-workflow-runs#context-availability).
+# `runner`, `steps` and `job` only exist for step-level keys; using one here
+# invalidates the whole workflow file, so GitHub creates a run with zero jobs and
+# reports "workflow file issue" (observed on ci/933da81, run 49695951018).
+JOB_ENV_CONTEXTS = frozenset({"github", "needs", "strategy", "matrix", "vars", "secrets", "inputs"})
+
+
+def _job_level_env(path):
+    """Return {variable: raw value} for `jobs.<id>.env`, skipping step-level env."""
+    values = {}
+    in_jobs = False
+    in_env = False
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        if indent == 0:
+            in_jobs = raw.strip() == "jobs:"
+            in_env = False
+            continue
+        if not in_jobs:
+            continue
+        if indent == 4:
+            in_env = raw.strip() == "env:"
+            continue
+        if in_env and indent == 6:
+            key, _, value = raw.strip().partition(":")
+            values[key.strip()] = value.strip()
+    return values
 
 import sys
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -65,6 +97,22 @@ class ContinuousIntegrationConfigTests(unittest.TestCase):
         self.assertIn("GH_TOKEN: ${{ github.token }}", gate_step)
         self.assertNotIn("GH_TOKEN:", workflow[:gate_start])
         self.assertNotIn("actions: write", workflow)
+
+    def test_job_level_env_uses_only_contexts_github_allows(self):
+        for path in (ROOT / ".github/workflows/ci.yml", ROOT / ".github/workflows/security.yml"):
+            with self.subTest(path=path.name):
+                for variable, value in _job_level_env(path).items():
+                    for context in re.findall(r"\$\{\{\s*([A-Za-z_][A-Za-z0-9_-]*)", value):
+                        self.assertIn(context, JOB_ENV_CONTEXTS, f"{path.name}: jobs.*.env.{variable} uses {context}")
+
+    def test_gno_toolchain_root_reaches_the_setup_and_gate_steps(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        gate_start = workflow.index("      - name: Quality gate")
+        setup_step = workflow[workflow.index("      - name: Setup\n"):gate_start]
+        gate_step = workflow[gate_start:]
+        for name, step in (("Setup", setup_step), ("Quality gate", gate_step)):
+            with self.subTest(step=name):
+                self.assertIn("GNO_INSTALL_ROOT: ${{ runner.temp }}/gno-toolchain", step)
 
     def test_ship_waits_for_ci_branch_before_updating_main(self):
         script = (ROOT / "scripts/ship.sh").read_text(encoding="utf-8")

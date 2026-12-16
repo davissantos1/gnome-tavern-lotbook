@@ -22,8 +22,6 @@ jobs:
     permissions:
       actions: read
       contents: read
-    env:
-      GNO_INSTALL_ROOT: ${{ runner.temp }}/gno-toolchain
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -35,10 +33,15 @@ jobs:
         with:
           python-version: "3.12"
 
+      # `runner` is not an allowed context in jobs.<job_id>.env, so the toolchain
+      # root is set per step. Both steps share one runner, so the path is the same.
       - name: Setup
+        env:
+          GNO_INSTALL_ROOT: ${{ runner.temp }}/gno-toolchain
         run: make setup
 
       - name: Quality gate (level from QUALIDADE.md)
         env:
           GH_TOKEN: ${{ github.token }}
+          GNO_INSTALL_ROOT: ${{ runner.temp }}/gno-toolchain
         run: python3 scripts/gate_check.py --ci --run
