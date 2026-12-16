@@ -25,13 +25,9 @@ export SEMGREP_SEND_METRICS=off
 command -v python3 >/dev/null
 [[ -r "$LOCK" ]] || { echo "missing hash lock: $LOCK" >&2; exit 1; }
 
-# A pinned Semgrep already on PATH (developer machine, preinstalled image) is
-# used as is: same version, same rule sets, nothing to install.
-if command -v semgrep >/dev/null && semgrep --version 2>/dev/null | grep -Fxq "$VERSION"; then
-  echo "Semgrep $VERSION already available on PATH."
-  exit 0
-fi
-
+# The managed virtualenv is checked first: when `make setup` already built it
+# from the hash lock, it is the exact artifact CI is supposed to run, so an
+# ambient Semgrep on PATH must not shadow it.
 if [[ -x "$SEMGREP" ]]; then
   if "$SEMGREP" --version 2>/dev/null | grep -Fxq "$VERSION"; then
     if [[ -n "${GITHUB_PATH:-}" ]]; then
@@ -46,6 +42,13 @@ fi
 if [[ -e "$VENV" ]]; then
   echo "refusing to reuse an existing path that is not a Semgrep virtualenv: $VENV" >&2
   exit 1
+fi
+
+# A pinned Semgrep already on PATH (preinstalled image) is used as is when no
+# managed install exists: same version, same rule sets, nothing to install.
+if command -v semgrep >/dev/null && semgrep --version 2>/dev/null | grep -Fxq "$VERSION"; then
+  echo "Semgrep $VERSION already available on PATH."
+  exit 0
 fi
 
 if ! python3 -m venv "$VENV"; then

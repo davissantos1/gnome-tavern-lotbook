@@ -1437,6 +1437,7 @@ class ShellScriptTests(unittest.TestCase):
         pip_calls = [ln for ln in self.log_lines() if ln.startswith("python -m pip install")]
         self.assertEqual(len(pip_calls), 1)
         self.assertIn("--require-hashes", pip_calls[0])
+        self.assertIn("--only-binary=:all:", pip_calls[0])
         self.assertIn("-r", pip_calls[0])
         self.assertIn(str(self.root / "scripts" / "semgrep_lock_ci.txt"), pip_calls[0])
 
@@ -1496,12 +1497,84 @@ class ShellScriptTests(unittest.TestCase):
 
     def test_setup_semgrep_removes_the_venv_when_the_pinned_install_fails(self):
         install_root = self.root / "gno-install"
+        github_path = self.root / "github-path"
+        github_path.write_text("", encoding="utf-8")
         self.stub("semgrep", 'printf \'%s\\n\' \'0.0.0\'\n')
         self.fake_venv_python(pip_rc="1")
-        r = self.run_script("setup_semgrep_ci.sh", GNO_INSTALL_ROOT=str(install_root))
+        r = self.run_script(
+            "setup_semgrep_ci.sh",
+            GNO_INSTALL_ROOT=str(install_root),
+            GITHUB_PATH=str(github_path),
+        )
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("hash-pinned Semgrep install failed", r.stderr)
         self.assertFalse((install_root / "semgrep-venv").exists())
+        # A failed install must never export a bin directory the runner would
+        # then put on PATH: the gate would call a Semgrep that is not there.
+        self.assertEqual(github_path.read_text(encoding="utf-8"), "")
+
+    def test_setup_semgrep_removes_the_venv_when_venv_creation_fails(self):
+        install_root = self.root / "gno-install"
+        github_path = self.root / "github-path"
+        github_path.write_text("", encoding="utf-8")
+        self.hide_ambient_semgrep()
+        # `python3 -m venv` leaves a half-written directory behind and fails,
+        # as it does when the interpreter lacks ensurepip.
+        self.stub(
+            "python3",
+            'if [[ "$1" == "-m" && "$2" == "venv" ]]; then\n'
+            '  mkdir -p "$3/bin"\n'
+            '  exit 1\n'
+            'fi\n'
+            'exec "$REAL_PYTHON" "$@"\n',
+        )
+        r = self.run_script(
+            "setup_semgrep_ci.sh",
+            GNO_INSTALL_ROOT=str(install_root),
+            GITHUB_PATH=str(github_path),
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("could not create the Semgrep virtualenv", r.stderr)
+        self.assertFalse((install_root / "semgrep-venv").exists())
+        self.assertEqual(github_path.read_text(encoding="utf-8"), "")
+
+    def test_setup_semgrep_removes_the_venv_when_the_installed_version_is_wrong(self):
+        install_root = self.root / "gno-install"
+        github_path = self.root / "github-path"
+        github_path.write_text("", encoding="utf-8")
+        self.hide_ambient_semgrep()
+        # pip reports success but the binary that landed is not the pinned one.
+        self.fake_venv_python(version="0.0.0")
+        r = self.run_script(
+            "setup_semgrep_ci.sh",
+            GNO_INSTALL_ROOT=str(install_root),
+            GITHUB_PATH=str(github_path),
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("did not report the pinned version", r.stderr)
+        self.assertFalse((install_root / "semgrep-venv").exists())
+        self.assertEqual(github_path.read_text(encoding="utf-8"), "")
+
+    def test_setup_semgrep_prefers_the_managed_install_over_an_ambient_one(self):
+        install_root = self.root / "gno-install"
+        bin_dir = install_root / "semgrep-venv" / "bin"
+        bin_dir.mkdir(parents=True)
+        binary = bin_dir / "semgrep"
+        binary.write_text("#!/bin/sh\nprintf '%s\\n' '1.185.0'\n", encoding="utf-8")
+        binary.chmod(0o755)
+        github_path = self.root / "github-path"
+        github_path.write_text("", encoding="utf-8")
+        # Both are pinned, but the managed virtualenv is the one `make setup`
+        # built from the hash lock, so it wins and is exported to PATH.
+        self.stub("semgrep", 'printf \'%s\\n\' \'1.185.0\'\n')
+        r = self.run_script(
+            "setup_semgrep_ci.sh",
+            GNO_INSTALL_ROOT=str(install_root),
+            GITHUB_PATH=str(github_path),
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("already installed", r.stdout)
+        self.assertEqual(github_path.read_text(encoding="utf-8"), f"{bin_dir}\n")
 
     def prepare_mainnet_deploy(
         self,
