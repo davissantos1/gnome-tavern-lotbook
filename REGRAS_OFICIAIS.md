@@ -1,6 +1,6 @@
 # Official rules summary — Gnome Tavern Hackathon
 
-**Sources:** official DoraHacks event page, checked read-only in the browser on 2026-12-13: <https://dorahacks.io/hackathon/gnome-tavern/detail>; official Gno.land account updates from 2026-12-14 and 2026-12-15, mirrored at <https://www.teapawt.org/_gnoland> (official account: <https://x.com/_gnoland>). Checked 2026-12-15 16:14 UTC. The final deadline remains December 18, 2026 at 01:00 UTC. The second and final GNOT screening cutoff is December 16, 2026 at 01:00 UTC, with the batch due by 13:00 UTC. Recheck immediately before release because the organizer may change dates, awards or eligibility.
+**Sources:** official DoraHacks event page, checked read-only in the browser on 2026-12-13: <https://dorahacks.io/hackathon/gnome-tavern/detail>; official Gno.land account updates from 2026-12-14 and 2026-12-15, mirrored at <https://www.teapawt.org/_gnoland> (official account: <https://x.com/_gnoland>). Rechecked 2026-12-15 21:54 UTC against the organizer's latest reminder. The final deadline remains December 18, 2026 at 01:00 UTC. The second and final GNOT screening cutoff is December 16, 2026 at 01:00 UTC, with the batch due by 13:00 UTC. The organizer says Onyx GPAS, RPC and faucet are operational again. Recheck immediately before release because the organizer may change dates, awards or eligibility.
 
 **Organizer:** GnoLand (BVI) Limited. DoraHacks hosts the event but is not its sponsor. This is a global, online hackathon with no required theme.
 

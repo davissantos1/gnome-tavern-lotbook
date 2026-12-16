@@ -2,6 +2,146 @@
 
 Last reviewed: 2026-12-15
 
+## Wallet-backed deploy path — 2026-12-15 22:43 UTC
+
+`bash -lc 'source scripts/env.sh && gnokey list -home /home/davi/.gnokey-lotbook-onyx-fresh'` confirmed the replacement keybase exists and its public address matches the one Davi supplied. A read-only query to the official Onyx RPC this turn again showed `300000000ugnot`; no transaction was signed or sent. Davi's last reported status is no DoraHacks BUIDL. The final GNOT screening cutoff is 2026-12-16 01:00 UTC / Dec 15 22:00 BRT, about 2h17 from this checkpoint.
+
+The deploy scripts now accept `LOTBOOK_GNOKEY_HOME`, `LOTBOOK_GNOKEY_NAME`, `LOTBOOK_ADDRESS_FILE`, and `LOTBOOK_PASSWORD_FILE`, so the replacement keybase can stay outside the repository. Both scripts reject password files with group/world permissions and keybase directories with group/world permissions; they also verify the selected key matches the configured address, reject flag-like names and check lexical plus resolved secret paths against the physical repository root. Regressions cover `realpath` failures, unignored symlinks, exact-root paths and a symlinked checkout on both chains. README documents this flow. Muse Round76 returned technical PASS on the exact candidate; its five-file manifest was verified. Earlier review findings are resolved. `TMPDIR=/tmp GNO_INSTALL_ROOT=/home/davi/Work/Research/Oportunidades_Programacao_Competitiva/DoraHacks_GnomeTavern/.tmp/gno-toolchain OMP_NUM_THREADS=4 GOMAXPROCS=4 make test` passed **408 Python tests** and the full Gno realm suite; `make lint`, `SEMGREP_SEND_METRICS=off make security`, and `git diff --check` passed. The full N3 gate still has two failures: remote CI cannot be read because `gh` is unavailable/unauthenticated, and REV-08 awaits release artifacts. No BUIDL, Onyx deployment or GPAS is confirmed. Do not use the compromised old wallet.
+
+## Muse Round71 parser follow-up and Onyx faucet check — 2026-12-15 21:15 UTC
+
+The Round71 exact-candidate review and its original 42-file manifest were
+verified in the preceding checkpoint. Muse found formatting gaps for
+Markdown-decorated labels, same-line fields, uncommon list prefixes,
+zero-width characters and unclosed code fences. Regression tests reproduced
+these fail-open paths. The parser now detects these labels, skips closed fenced
+examples and fails closed on unclosed fences. Current regression details follow
+below; the final exact candidate received Muse Round72 technical PASS.
+
+Read-only query of the official Onyx RPC on 2026-12-15 20:38 UTC confirmed the
+new wallet address supplied by Davi holds `300000000ugnot` (300 GNOT). No
+transaction was signed or sent. Davi confirmed there is still no DoraHacks
+BUIDL. The previously recorded GNOT selection cutoff is 2026-12-16 01:00 UTC /
+Dec 15 22:00 BRT, about 4h22m after this check; without a submitted build,
+Onyx GPAS and initial screening by that cutoff, eligibility is not established.
+
+`python3 scripts/gate_check.py --root . --full --json` exited 1 with two
+failures: remote GitHub CI cannot be read because `gh` is unavailable or
+unauthenticated, and archived critical/high REV-08 remains open pending actual
+release artifacts. No deploy, submission, publication or wallet transaction
+has occurred.
+
+`python3 -B -m unittest tests.test_ci_ship_config tests.test_gate_check_extended tests.test_ci_status` passed 94 tests at 20:48 UTC after the latest regressions for uncommon Unicode/list prefixes, zero-width characters, and closed/unclosed code fences. The full gate still has the same two blockers.
+
+The Round72 cold review found more bypasses with interleaved list/quote
+prefixes, H2/H7 label prefixes and extra Unicode bullets. Regressions now cover
+these cases; parsing loops through interleaved prefixes and strips heading
+markers. The updated focused command `python3 -B -m unittest tests.test_ci_ship_config tests.test_gate_check_extended tests.test_ci_status` passed **97 tests** at 20:52 UTC.
+
+Follow-up Muse reviews found standard `*` bullets could be stripped as
+emphasis, and rare emoji/symbol prefixes and fullwidth labels bypassed the
+matcher. Regressions now cover `*`, `_`, combined emphasis/list prefixes,
+emoji/dingbats and fullwidth labels. The parser applies NFKC and removes
+leading Unicode punctuation/symbol/mark characters after recognized ordered
+list markers. `python3 -B -m unittest tests.test_ci_ship_config tests.test_gate_check_extended tests.test_ci_status` passed **101 tests** at 21:10 UTC. `TMPDIR=/tmp GNO_INSTALL_ROOT=/home/davi/Work/Research/Oportunidades_Programacao_Competitiva/DoraHacks_GnomeTavern/.tmp/gno-toolchain OMP_NUM_THREADS=4 GOMAXPROCS=4 make test` passed **390 Python tests** and the complete Gno realm suite. `make lint` and `SEMGREP_SEND_METRICS=off make security` passed; Gitleaks found no leaks, and Semgrep passed. `git diff --check` passed. Muse Round72 returned a technical PASS on the exact candidate, with four low/informational format limits recorded in `docs/reviews/2026-12-15_muse_round72_review.md`. All seven review hashes were checked after the response. No release approval was given.
+
+## Muse Round70 parser follow-up — 2026-12-15 20:20 UTC
+
+Muse Round70 returned technical PASS and three low parser findings; the 38-file
+manifest passed local `sha256sum -c` after review. Report:
+`docs/reviews/2026-12-15_muse_round70_review.md`. The findings covered numbered
+or Unicode list prefixes, H4 finding boundaries, and spaces before field
+colons. Three regression tests in `tests/test_ci_ship_config.py` failed before the parser fix and passed after;
+the changes recognize those prefixes, whitespace around severity/status
+colons, and H3–H6 headings, and include finding IDs in gate diagnostics.
+
+After the fix, `python3 -B -m unittest tests.test_ci_ship_config tests.test_gate_check_extended tests.test_ci_status` passed **84 tests**.
+`TMPDIR=/tmp GNO_INSTALL_ROOT=/home/davi/Work/Research/Oportunidades_Programacao_Competitiva/DoraHacks_GnomeTavern/.tmp/gno-toolchain OMP_NUM_THREADS=4 GOMAXPROCS=4 make test` exited 0 with **373 Python tests** and the complete Gno realm suite passing. The first full attempt under `/dev/shm` had one fresh-gas-price assertion failure; the individual test and all 107 shell-script tests passed, then the complete suite passed on the `/tmp` rerun. `make lint` and `SEMGREP_SEND_METRICS=off make security` exited 0. Mutation input hashes still equal the Round41 report hashes; the current-input campaign passed at 96.6%: 254/263 valid mutants killed, 9 survived, 30 invalid, 0 timeouts/errors (`TMPDIR=/tmp python3 -u scripts/mutate_realm.py`).
+
+`python3 scripts/gate_check.py --root . --full --json` remains red with exactly
+two failures: remote GitHub CI cannot be read because `gh` is not authenticated,
+and archived critical/high REV-08 remains open pending release artifacts. N3,
+EVID, secrets, required-file, risk and retrospective checks pass. A new
+exact-candidate Muse review is pending after the Round70 findings were fixed.
+
+On 2026-12-15, Davi reported in chat that no DoraHacks build exists yet and
+asked how to create a replacement wallet. Instructions were given for a fresh
+`gnokey` keybase under `~/.gnokey-lotbook-onyx-fresh`; keep the mnemonic offline
+and private. No wallet, Onyx deployment, BUIDL submission, publication,
+transaction or push occurred. Official organizer update checked at 20:09 UTC
+sets the final GNOT screening cutoff at 2026-12-16 01:00 UTC / Dec 15 22:00 BRT;
+at this 20:20 UTC checkpoint it is about 1h40m away. Eligibility requires a
+submitted build, Onyx GPAS and initial screening before cutoff; Lotbook has
+none of those statuses confirmed.
+
+## N3 continuation verification — 2026-12-15 20:09 UTC
+
+The candidate's local N3 components were re-run individually after the Round69
+parser changes. `TMPDIR=/dev/shm GNO_INSTALL_ROOT=/home/davi/Work/Research/Oportunidades_Programacao_Competitiva/DoraHacks_GnomeTavern/.tmp/gno-toolchain OMP_NUM_THREADS=4 GOMAXPROCS=4 make test` exited 0: **370 Python tests passed** and the full Gno realm test suite passed. `make lint` exited 0. `SEMGREP_SEND_METRICS=off make security` exited 0; Gitleaks found no leaks, dependency audit found no third-party manifests, and Semgrep passed. `TMPDIR=/tmp python3 -u scripts/mutate_realm.py` exited 0: **263 valid mutants, 254 killed, 9 survived, 30 invalid, 0 timeouts/errors (96.6%)**, meeting the 80% N3 threshold. Survivors match the already-triaged Round41 set; report: `docs/mutacao/2026-12-15-lotbook-round41.md`.
+
+`python3 scripts/gate_check.py --root . --full --json` exited 1 with exactly **2 failures**: remote GitHub CI cannot be read because `gh` is not authenticated, and the archived critical/high REV-08 finding remains open pending real release evidence. Level, repository, secrets, required files, risk, retrospective and EVID checks passed. A subsequent integrated `--full --run` attempt was interrupted after it stopped producing output while awaiting `make test`; the direct `make test` above passed. Thus the local N3 commands pass, but the full gate is still not green and the exact candidate cold Muse review remains pending.
+
+Fresh organizer check on `https://www.teapawt.org/_gnoland` at 2026-12-15 20:09 UTC confirms the second and final GNOT screening cutoff is **2026-12-16 01:00 UTC / 2026-12-15 22:00 BRT**, with payment due by 13:00 UTC. A build must already be submitted on DoraHacks, pass Onyx GPAS, and pass initial screening by the cutoff; GNOT goes to the testnet deployment address. This cutoff is still in the future at this timestamp. Lotbook's own submission, GPAS and selection status remain unconfirmed. No submission, deploy, wallet transaction, publication, or push occurred.
+
+## CI bootstrap and release-gate separation — 2026-12-15
+
+### Muse Round 68 follow-up — 2026-12-15
+
+Muse's cold read-only review returned technical **PASS** with five potential
+findings (see `docs/reviews/2026-12-15_muse_round68_review.md`). Regression
+coverage and fixes now: release deferral is bound to the sole allowlisted
+finding `REV-08` in its archived review; English `Severity: Critical` /
+`Status: OPEN` findings fail; skipped and neutral Actions conclusions fail;
+every checkout in both CI and security workflows sets
+`persist-credentials: false`; and `tests/test_ci_ship_config.py` asserts that
+`sh`/`run_make` children receive neither GitHub token. The new focused suite passed 83 tests, including
+the original tests. The Round 68 verdict covers the prior candidate only; these
+post-review changes require a new exact-hash cold Muse review. Full N3 and
+release remain blocked by remote CI and REV-08 artifacts.
+
+Latest integrated check after those fixes, at 2026-12-15 19:13 UTC:
+`TMPDIR=/dev/shm GNO_INSTALL_ROOT=/home/davi/Work/Research/Oportunidades_Programacao_Competitiva/DoraHacks_GnomeTavern/.tmp/gno-toolchain SEMGREP_SEND_METRICS=off python3 -u scripts/gate_check.py --root . --full --run` exited 1 with **2 failures, 0 warnings**. `make test`, `make lint`, `make security`, `make mutation`, and EVID all passed. The only failures are unverifiable remote CI (`ci_status: no CI runs found`) and the genuine open REV-08 release blocker. A first run after the fixes exposed a stale test assertion and prose false-positive in review parsing; regression tests now cover both, and this clean integrated run passed the full local suite. Focused tests: `python3 -m unittest tests.test_ci_ship_config tests.test_ci_status tests.test_gate_check_extended tests.test_gate_check_coverage` passed 112 tests; `git diff --check` passed before the integrated run.
+
+### Muse Round 69 follow-up — 2026-12-15
+
+Muse Round 69 returned technical **PASS** and identified three potential
+parser gaps: bullet-prefixed severity/status labels, preamble findings before
+the first `###`, and duplicate/revised REV-08 blocks passing the release
+allowlist. Each gap received a regression test that failed before the fix.
+`scripts/gate_check.py` now accepts the supported bullet labels, scans the
+preamble, and defers only the unique REV-08 block whose SHA-256 matches the
+archived reviewed finding. Focused command `python3 -m unittest
+tests.test_ci_ship_config tests.test_gate_check_extended tests.test_ci_status`
+passed **81 tests**; `git diff --check` passed. A fresh static full gate reports
+EVID PASS and exactly the same two failures: remote CI is unreadable because
+shell `gh` is missing/not authenticated, and the genuine REV-08 release blocker
+is still open. The integrated full N3 run and a new exact-hash cold Muse review
+are pending for this updated candidate. Round 69 report and manifest:
+`docs/reviews/2026-12-15_muse_round69_review.md` and
+`docs/reviews/2026-12-15_muse_round69_hashes.txt`.
+
+The GitHub workflow now invokes `python3 scripts/gate_check.py --ci --run` for
+pushes to `main`/`ci/**` and pull requests. In `--ci` mode, the current Actions
+run is accepted only for a supported event with a matching checked-out
+`GITHUB_SHA`; a `ci/<sha-prefix>` push and pull request do not query their own
+pending run. A `main` push checks the exact SHA on `ci/<sha-prefix>`. The local
+`--full` gate remains strict and queries remote CI; it also continues to fail
+on REV-08. CI mode defers only critical/high findings explicitly marked
+`Gate: release`, and untagged open critical/high findings continue to fail.
+REV-08 received this classification without changing its severity or status.
+
+Verification on 2026-12-15: `python3 -m unittest tests.test_ci_ship_config tests.test_gate_check_coverage` passed **54 tests**; `git diff --check` passed. The integrated N3 command
+`TMPDIR=/dev/shm SEMGREP_SEND_METRICS=off python3 -u scripts/gate_check.py
+--root . --full --run` completed `make test`, `make lint`, `make security`, and
+`make mutation` successfully. That integrated run reported 3 failures, including
+a broken inline test-command line in this new STATUS paragraph. After correcting
+the evidence formatting, a fresh static run of `python3 scripts/gate_check.py --root . --full --json` returned EVID PASS and exactly **2 failures**: remote GitHub CI cannot be verified because `gh` is unauthenticated, and REV-08 still requires actual release artifacts. These are not waived by CI mode; deployment and release remain NO-GO. No remote push, wallet transaction, deployment, publication, or competition submission occurred.
+
+The first focused run caught tests writing a fake `ci_status.py` over the
+repository copy. The file was restored from the committed version, and the
+replacement tests use isolated temporary roots. No test helper now writes into
+the source checkout.
+
 ## 2026-12-15 continuation — N3 gate and organizer cutoff
 
 After adding valid reviewer metadata to the Round63/64 evidence files, the
@@ -385,11 +525,13 @@ deployment, transaction, publication or submission occurred.
 The separate Onyx simulation/mainnet-parser report below is timestamped 16:00 BRT,
 which is later than this update (15:56 BRT); its claims remain unverified here.
 
-## Reported Onyx read-only simulation and mainnet parser finding — timestamp 16:00 BRT, pending verification
+## Historical Onyx simulation / mainnet parser finding — resolved in Round 43
 
-This section's timestamp is in the future relative to the 15:56 BRT Round 41
-update above. Treat its simulation evidence and mainnet parser claim as pending
-verification; do not use it as established status yet.
+The original note was recorded after the Round 41 entry and initially marked
+pending because its timestamp was later than that entry. The read-only
+simulation evidence is now preserved in
+`docs/evidence_onyx_simulation_2026-12-14.md`, and the mainnet simulation/parser
+path was subsequently implemented, tested, and reviewed in Round 43.
 
 Ran `gnokey maketx addpkg … -simulate only` (no broadcast) with the exact staged
 candidate against the public Onyx RPC. Exit 0, `OK!`, `HEIGHT: 0`, empty
@@ -409,12 +551,23 @@ Two real findings:
    (100,000,000 ugnot) is a limit, not a charge — requiring balance ≥ fee + cap is
    what produces the 44,000 ugnot shortfall on a 100,000,000 ugnot balance.
 
-Proposed fix, not implemented here because it is money-adjacent: query the live
-storage price, estimate the deposit from staged bytes with a documented margin,
-gate on `balance ≥ fee + estimate`, broadcast with `-max-deposit estimate`, and
-parse the markers `gnokey` really prints. It needs tests and an exact-candidate
-adversarial Muse review. Evidence:
-`docs/evidence_onyx_simulation_2026-12-14.md`.
+Resolution: `scripts/deploy_mainnet.sh` now queries/rechecks live storage price,
+estimates the deposit from the staged bytes with a 2x margin when the pinned
+`gnokey v1.8.1` output omits storage-fee/total-cost markers, rejects estimates
+above the live deposit ceiling, validates a second simulation with that exact
+cap, and carries the same cap into broadcast. Marker-present output is still
+parsed strictly. Regression coverage is in `tests/test_shell_scripts.py`,
+including markerless second-simulation failure/shape checks, marker-present
+noncanonical values, and exact-cap binding. Muse Round 43 reviewed this path
+and returned **PASS**; all 18 candidate hashes were then verified locally.
+The current mainnet script and shell-test SHA-256 values still match that
+fingerprint (`3ab2d6c0…` and `ce3af735…`, respectively).
+
+This closes the local code/parser finding; it is not evidence of a successful
+mainnet simulation with a fresh owner wallet or a deployment. The exposed old
+wallet remains abandoned, and no mainnet transaction has been sent. Fresh
+simulation, funding, eligibility, owner confirmation and release artifacts
+remain separate gates.
 
 ## `make smoke` re-run clean; stale-node failure now reports its port — 2026-12-14 15:05 BRT
 

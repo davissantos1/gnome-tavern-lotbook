@@ -44,9 +44,11 @@ Responder as quatro perguntas de `QUALIDADE.md`. Uma resposta alta em qualquer p
 |---|---|---|
 | A cada commit | segredos no staged, regra TDD, formatação | `pre-commit` → `gate_check.py --staged` |
 | A cada push | TDD no intervalo, segredos no histórico | hook `pre-push` → `gate_check.py --push` |
-| A cada PR | CI completo: lint, testes, SAST, dependências, SBOM, `gate_check.py --full --run` | `.github/workflows/ci.yml`, `security.yml` |
+| A cada PR | CI completo: lint, testes, SAST, dependências, SBOM e `gate_check.py --ci --run` | `.github/workflows/ci.yml`, `security.yml` |
 | A cada marco (N2/N3) | revisão cruzada, `seguranca` em rodada, atualização de riscos | `docs/protocolo/04` |
 | Antes do release | `seguranca` em auditoria completa, rodada fria (N3), checklist de lançamento | `docs/protocolo/02` |
 | Semanal, todos os projetos | auditoria de deriva do gate e do modelo | `Brain/Rotinas/Melhoria_Continua/` |
 
 Qualquer gate que falhe não se contorna apagando ou afrouxando teste, regra ou verificação. A única exceção prevista é `NO_TEST_REASON="motivo"` no commit (renomeação, formatação, mudança sem comportamento), que vira aviso e fica registrado.
+
+O modo `--ci` executa os mesmos testes locais e gates de segurança de `--full --run`. Ele adia apenas achados críticos/altos marcados explicitamente `Gate: release`, que dependem de artefatos do release e não bloqueiam a integração de código. O gate local `--full` permanece estrito e continua reprovando esses achados até que a evidência real feche o achado; `--ci` não declara N3 de release aprovado.

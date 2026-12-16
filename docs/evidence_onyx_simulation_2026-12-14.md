@@ -44,7 +44,7 @@ so the candidate package compiles and executes on Onyx under the script's flags.
    a limit, not a charge; requiring balance ≥ fee + cap is what causes the
    44,000 ugnot shortfall on the deployer's 100,000,000 ugnot balance.
 
-## Proposed fix (not implemented in this round)
+## Proposed fix (implemented in Round 43)
 
 In `scripts/deploy_onyx.sh` and `scripts/deploy_mainnet.sh`:
 
@@ -57,6 +57,20 @@ In `scripts/deploy_onyx.sh` and `scripts/deploy_mainnet.sh`:
 - parse the real simulation markers (`OK!`, `HEIGHT: 0`, empty `TX HASH:`,
   `GAS USED`).
 
-Any such change is money-adjacent and must arrive with tests and an explicit
-Claude review before broadcasting. Claude is unavailable until 2026-12-15
-16:00 BRT. No deployment, transaction, publication or submission occurred.
+The implementation and regressions are in `scripts/deploy_mainnet.sh` and
+`tests/test_shell_scripts.py`. Muse Round 43 returned **PASS** for the
+read-only deployment safety review. Its fingerprint lists the current versions
+of both scripts and the shell tests; the matching file hashes were verified
+locally after review. See `docs/reviews/2026-12-14_muse_round43_request.md` and
+`docs/reviews/2026-12-14_muse_round43_fingerprint.txt`.
+
+The real markerless client output is handled by querying/rechecking live storage
+price, deriving a 2x byte-based deposit estimate, validating a second read-only
+simulation against that exact cap, and carrying the same cap into any later
+broadcast. The marker-present branch still rejects malformed or ambiguous cost
+markers. The related tests passed in the subsequent integrated suite.
+
+No fresh mainnet simulation with a replacement owner wallet, mainnet
+transaction, publication or submission has occurred. Do not reuse the exposed
+old wallet. The read-only Onyx simulation proves the client response shape and
+Onyx package execution only; it does not prove mainnet deployment or eligibility.

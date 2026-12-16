@@ -1,5 +1,28 @@
 # Lotbook release gates
 
+## State checked 2026-12-15 22:43 UTC
+
+- Davi created the replacement keybase at `~/.gnokey-lotbook-onyx-fresh`;
+  read-only `gnokey list` confirmed its public address matches the one he
+  supplied. A fresh official Onyx RPC read-only query reconfirmed
+  `300000000ugnot` (300 GNOT). No transaction was signed or sent.
+- Davi confirmed that no DoraHacks BUIDL exists yet. The recorded final GNOT
+  screening cutoff is 2026-12-16 01:00 UTC / Dec 15 22:00 BRT, about 2h17 away.
+  Without Onyx
+  deployment, BUIDL submission, GPAS approval, and initial screening by then,
+  eligibility is not established. The old exposed wallet remains compromised
+  unless revoked; whether it has been retired/revoked is unconfirmed, so do not
+  reuse it.
+- Onyx and mainnet scripts now accept external keybase/address/password paths,
+  enforce private permissions, bind the selected key to the configured address,
+  validate key names, and check symlink and resolved paths against gitignore.
+  The full local suite passed 408 Python tests and the Gno realm suite; lint and
+  security checks passed. Muse Round76 returned technical PASS on the exact
+  candidate; earlier review findings are resolved. The
+  full N3 gate has two failures: remote CI is unreadable without
+  authenticated `gh`, and REV-08 awaits real release artifacts. Evidence:
+  `docs/STATUS.md`.
+
 The user authorized work on this active competition. External release is gated on a PASS from the final cold Muse review, a complete security audit, and a fresh check of organizer rules and eligibility. Wallet signing is owner-controlled. No release or submission has happened.
 
 ## Current state
@@ -17,8 +40,8 @@ The user authorized work on this active competition. External release is gated o
 ## Release sequence
 
 1. Round 43 Muse returned a code PASS and all 18 candidate hashes were verified locally. Complete the full pre-release security audit before release.
-2. Before the final screening cutoff (2026-12-16 01:00 UTC), Davi must verify whether the existing BUIDL is submitted, has passed Onyx GPAS, and is associated with the address that would receive GNOT. The organizer says cutoff eligibility requires submission, testnet GPAS and initial screening; GNOT is sent to the testnet deploy address. Do not assume a new wallet can inherit an old build allocation. Final submission deadline is 2026-12-18 01:00 UTC.
-3. Abandon the compromised deployer wallet and create a fresh deployer key locally. Do not reuse the old key or merely change its passphrase; never read, reuse or disclose its secret material. Confirm the new public address matches the build and any required funding before proceeding.
+2. Davi confirmed on 2026-12-15 that no DoraHacks build exists yet. To be considered for the final GNOT batch, the package must be deployed on Onyx, submitted on DoraHacks, pass Onyx GPAS and initial screening by 2026-12-16 01:00 UTC / 2026-12-15 22:00 BRT. GNOT goes to the testnet deploy address. This cutoff is imminent; verify the live organizer status. The final submission deadline is 2026-12-18 01:00 UTC, but a late build is not eligible for the GNOT batch or prizes unless the organizer confirms otherwise.
+3. Davi created a fresh deployer key at `~/.gnokey-lotbook-onyx-fresh` and confirmed its public address. The address is funded with 300 GNOT on Onyx by read-only RPC evidence. The old deployer wallet remains compromised and its revocation/retirement status needs confirmation; do not reuse it. Confirm any build/allocation uses the fresh address.
 4. Confirm sufficient Onyx funds through the guarded script. If the faucet requires a CAPTCHA, verification or personal input, stop for the user rather than bypassing it or inventing information.
 5. Deploy Lotbook to Onyx and verify the live render; record its path and transaction.
 6. With Davi's approval at the publication gate, make the repository public, prepare the demo and submit an improved Onyx build only if DoraHacks confirms it remains eligible. Confirm GPAS and the live build contents before submission; only the newest build is judged.
