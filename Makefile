@@ -71,7 +71,8 @@ review-pack: ## Print what a reviewer needs (see also: make review)
 hooks: ## Install git hooks (pre-commit + pre-push gate)
 	pre-commit install --hook-type pre-commit --hook-type pre-push
 
-ci: lint test security mutation ## Local checks mirrored by GitHub CI
+ci: lint test security ## Local checks mirrored by GitHub CI
+	timeout --signal=TERM --kill-after=30s 3600s $(MAKE) mutation
 
 ci-status: ## Show GitHub CI result for HEAD
 	python3 scripts/ci_status.py

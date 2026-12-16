@@ -16,7 +16,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-GREEN = {"success", "skipped", "neutral"}
+GREEN = {"success"}
 NO_RUNS_GRACE = 180  # seconds
 
 

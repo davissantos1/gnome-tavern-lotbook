@@ -1,0 +1,4 @@
+docs/STATUS.md
+DAVI_ACAO.md
+docs/mutacao/2026-12-15-lotbook-round40.md
+docs/reviews/2026-12-15_muse_round59_review.md

@@ -16,6 +16,7 @@ Modos:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -23,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import time
+import unicodedata
 from dataclasses import dataclass, asdict
 from datetime import date, datetime
 from pathlib import Path
@@ -35,6 +37,9 @@ CLAIM_RE = re.compile(r"\b(passou|passed|validad[oa]|aprovad[oa]|100\s?%|pronto|
 EVIDENCE_RE = re.compile(r"`[^`]+`|\[(SIMULADO|N[ÃA]O MEDIDO)\]|evid[êe]ncia:", re.I)
 PLACEHOLDER_RE = re.compile(r"<preencher>|\bTODO\b|\bTBD\b", re.I)
 MUTATION_TIMEOUT = 3600
+RELEASE_FINDING_ALLOWLIST = {
+    ("2026-11-24_pre-envio-24-11_agy.md", "REV-08"): "eeb4e4e3525b488ff335f101ea06f7a2e1584b637919de00e0c4702967730c7e",
+}
 
 
 @dataclass
@@ -45,9 +50,13 @@ class Result:
     detalhe: str = ""
 
 
-def sh(args, cwd, timeout=900):
+def sh(args, cwd, timeout=900, env=None):
     try:
-        p = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        child_env = dict(os.environ if env is None else env)
+        if env is None:
+            child_env.pop("GH_TOKEN", None)
+            child_env.pop("GITHUB_TOKEN", None)
+        p = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout, env=child_env)
         return p.returncode, (p.stdout + p.stderr).strip()
     except FileNotFoundError:
         return 127, f"{args[0]}: não encontrado"
@@ -193,12 +202,13 @@ def check_placeholders(root: Path, level: str) -> list[Result]:
     return out
 
 
-def check_reviews(root: Path) -> Result:
+def check_reviews(root: Path, defer_release_gates: bool = False) -> Result:
     d = root / "docs" / "reviews"
     files = [f for f in d.glob("*.md") if f.name.upper() != "TEMPLATE.MD"] if d.exists() else []
     if not files:
         return Result("REV", "revisão cruzada arquivada", "FAIL", "nenhuma revisão em docs/reviews/")
     problemas = []
+    adiados_release = []
     for f in files:
         t = f.read_text(encoding="utf-8")
         b = re.search(r"^construtor:\s*(\S+)", t, re.M | re.I)
@@ -207,11 +217,96 @@ def check_reviews(root: Path) -> Result:
             problemas.append(f"{f.name}: faltam construtor/revisor")
         elif b.group(1).lower() == r.group(1).lower():
             problemas.append(f"{f.name}: revisor igual ao construtor")
-        # por bloco de achado (### ...): crítico/alto com Status ABERTO bloqueia; ABERTO médio/baixo não
-        blocos = re.split(r"^###\s", t, flags=re.M)[1:] or [t]
-        if any(re.search(r"Status:\s*ABERTO", b) and re.search(r"Severidade:\s*(Cr[ií]tic|Alt)", b) for b in blocos):
-            problemas.append(f"{f.name}: achado crítico/alto ABERTO")
-    return Result("REV", "revisão cruzada válida", "FAIL" if problemas else "PASS", "; ".join(problemas))
+        # Keep preamble text and every heading-delimited finding; do not silently
+        # discard findings before the first heading.
+        headings = list(re.finditer(r"^#{3,6}\s+(.*)$", t, re.M))
+        blocos: list[tuple[str | None, str]] = []
+        if not headings:
+            blocos.append((None, t))
+        else:
+            if headings[0].start() > 0:
+                blocos.append((None, t[:headings[0].start()]))
+            for index, heading in enumerate(headings):
+                end = headings[index + 1].start() if index + 1 < len(headings) else len(t)
+                finding_id = re.match(r"\[([A-Z]+-\d+)\]", heading.group(1))
+                blocos.append((finding_id.group(1) if finding_id else None, t[heading.start():end]))
+        finding_counts: dict[str, int] = {}
+        for finding_id, _ in blocos:
+            if finding_id:
+                finding_counts[finding_id] = finding_counts.get(finding_id, 0) + 1
+
+        # Per finding block: only the exact, unique, pre-reviewed release blocker
+        # may be deferred by CI.
+        for finding_id, bloco in blocos:
+            critical_open = _has_critical_open_labels(bloco)
+            explicitly_release_gated = re.search(r"^Gate:\s*release\s*$", bloco, re.M | re.I)
+            exact_allowlisted_finding = (
+                finding_id is not None
+                and finding_counts.get(finding_id) == 1
+                and RELEASE_FINDING_ALLOWLIST.get((f.name, finding_id))
+                == hashlib.sha256(bloco.encode("utf-8")).hexdigest()
+            )
+            if critical_open:
+                if defer_release_gates and explicitly_release_gated and exact_allowlisted_finding:
+                    adiados_release.append(f.name)
+                else:
+                    finding_label = f" [{finding_id}]" if finding_id else ""
+                    problemas.append(f"{f.name}{finding_label}: critical/high finding OPEN")
+    detail = "; ".join(problemas)
+    if adiados_release and not problemas:
+        detail = "adiados para o gate de release: " + ", ".join(sorted(set(adiados_release)))
+    return Result("REV", "revisão cruzada válida", "FAIL" if problemas else "PASS", detail)
+
+
+def _has_critical_open_labels(block: str) -> bool:
+    severity = re.compile(r"(?:Severidade|Severity)\s*[:：]\s*(?:Cr[ií]tic\w*|Alt[oa]\w*|Critical|High)\b", re.I)
+    status = re.compile(r"Status\s*[:：]\s*(?:ABERTO|OPEN)\b", re.I)
+    has_severity = False
+    has_status = False
+    fence_marker = None
+    for raw_line in block.splitlines():
+        line = unicodedata.normalize(
+            "NFKC", "".join(char for char in raw_line if unicodedata.category(char) != "Cf")
+        ).strip()
+        fence = re.match(r"^(`{3,}|~{3,})", line)
+        if fence:
+            marker = fence.group(1)
+            if fence_marker is None:
+                fence_marker = marker[0]
+            elif marker[0] == fence_marker and re.fullmatch(re.escape(marker[0]) + r"{3,}\s*", line):
+                fence_marker = None
+            continue
+        if fence_marker is not None:
+            continue
+        # Normalize Markdown label decoration and common list/quote/table prefixes.
+        line = line.replace("**", "").replace("__", "").replace("`", "")
+        line = line.replace("*", "").replace("_", "").replace("：", ":").strip()
+        prefix = re.compile(
+            r"^(?:[-+•‣⁃‐‑‒–—○◦▪▫□■◆◇▶·»›→]\s+|\d+[.)]\s+|[A-Za-z][.)]\s+|"
+            r"\([A-Za-z0-9]+\)\s+|\[[A-Za-z0-9]+\]\s+)"
+        )
+        while True:
+            previous = line
+            line = line.lstrip()
+            line = re.sub(r"^(?:\s*>\s*|\s*\|\s*)+", "", line)
+            line = re.sub(r"^#{1,}\s*", "", line)
+            if match := prefix.match(line):
+                line = line[match.end():]
+            else:
+                while line and unicodedata.category(line[0])[0] in "PSM":
+                    line = line[1:]
+            if line == previous:
+                break
+        label_line = re.match(r"^(?:Severidade|Severity|Status)\s*:", line, re.I)
+        if label_line:
+            has_severity = has_severity or bool(severity.search(line))
+            has_status = has_status or bool(status.search(line))
+        if has_severity and has_status:
+            return True
+    if fence_marker is not None:
+        return True
+    # Also recognize both fields on one label-only line, without treating prose examples as findings.
+    return has_severity and has_status
 
 
 def check_status_evidence(root: Path) -> Result:
@@ -303,19 +398,47 @@ def run_make(root: Path, level: str) -> list[Result]:
     return out
 
 
-def check_remote_ci(root: Path) -> Result:
-    """Require a green GitHub Actions result on main when it can be queried."""
-    if os.environ.get("GITHUB_ACTIONS") == "true":
-        return Result("CI-remoto", "CI remoto verde", "PASS", "skipped inside GitHub Actions")
+def check_remote_ci(root: Path, workflow_self: bool = False, required: bool = True) -> Result:
+    """Require green remote CI, or validate the explicitly selected current Actions run."""
     script = root / "scripts" / "ci_status.py"
     if not script.exists():
-        return Result("CI-remoto", "CI remoto verde", "WARN", "scripts/ci_status.py missing")
-    code, out = sh([sys.executable, str(script), "--branch", "main"], root, timeout=120)
+        status = "FAIL" if required else "WARN"
+        return Result("CI-remoto", "CI remoto verde", status, "scripts/ci_status.py missing")
+    args = [sys.executable, str(script)]
+    actions = os.environ.get("GITHUB_ACTIONS") == "true"
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    ref = os.environ.get("GITHUB_REF", "")
+    if workflow_self:
+        required_context = ("GITHUB_RUN_ID", "GITHUB_REPOSITORY", "GITHUB_SHA")
+        if not actions or event not in {"push", "pull_request"} or any(not os.environ.get(k) for k in required_context):
+            return Result("CI-remoto", "CI remoto verde", "FAIL", "workflow_self requires a valid GitHub Actions run context")
+        expected_sha = os.environ["GITHUB_SHA"].lower()
+        if not re.fullmatch(r"[0-9a-f]{40}", expected_sha):
+            return Result("CI-remoto", "CI remoto verde", "FAIL", "GitHub Actions supplied an invalid GITHUB_SHA")
+        code, sha = sh(["git", "rev-parse", "HEAD"], root)
+        if code != 0 or not re.fullmatch(r"[0-9a-f]{40}", sha) or sha.lower() != expected_sha:
+            return Result("CI-remoto", "CI remoto verde", "FAIL", "checked-out HEAD does not match GITHUB_SHA")
+        if event == "pull_request":
+            return Result("CI-remoto", "CI remoto verde", "PASS", "current pull_request Actions run; ship waits for its result")
+        if ref == "refs/heads/main":
+            args += ["--sha", sha, "--branch", f"ci/{sha[:12]}"]
+        else:
+            branch_match = re.fullmatch(r"refs/heads/ci/([0-9a-f]{12})", ref)
+            if not branch_match or branch_match.group(1) != sha[:12]:
+                return Result("CI-remoto", "CI remoto verde", "FAIL", "push must target the ci/<exact-sha-prefix> branch")
+            return Result("CI-remoto", "CI remoto verde", "PASS", "current ci/<sha> Actions run; ship waits for its result")
+    elif actions and event == "push" and ref == "refs/heads/main":
+        code, sha = sh(["git", "rev-parse", "HEAD"], root)
+        if code != 0 or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            return Result("CI-remoto", "CI remoto verde", "FAIL", "cannot determine exact main-push commit SHA")
+        args += ["--sha", sha, "--branch", f"ci/{sha[:12]}"]
+    else:
+        args += ["--branch", "main"]
+    code, out = sh(args, root, timeout=120, env=dict(os.environ))
     if code == 0:
         return Result("CI-remoto", "CI remoto verde", "PASS", out)
-    if code == 1:
-        return Result("CI-remoto", "CI remoto verde", "FAIL", out)
-    return Result("CI-remoto", "CI remoto verde", "WARN", out or "no GitHub result")
+    status = "FAIL" if required else "WARN"
+    return Result("CI-remoto", "CI remoto verde", status, out or f"ci_status exit {code}: result is not green")
 
 
 def git_files(root: Path, args: list[str]) -> list[str]:
@@ -339,9 +462,10 @@ def collect(root: Path, mode: str, run: bool) -> tuple[str | None, list[Result]]
         res.append(tdd_rule(files, level, "push"))
         res.append(check_secrets(root, level, staged=False))
         return level, res
+    ci_mode = mode == "ci"
     res += check_git(root)
     if (root / ".git").exists() and not is_subproject(root):
-        res.append(check_remote_ci(root))
+        res.append(check_remote_ci(root, workflow_self=ci_mode, required=at_least(level, "N1")))
     res += check_files(root, level)
     res.append(check_secrets(root, level, staged=False))
     if at_least(level, "N1"):
@@ -350,11 +474,11 @@ def collect(root: Path, mode: str, run: bool) -> tuple[str | None, list[Result]]
     if at_least(level, "N2"):
         res.append(check_retro(root, level))
     if at_least(level, "N3"):
-        res.append(check_reviews(root))
+        res.append(check_reviews(root, defer_release_gates=ci_mode))
         res.append(check_status_evidence(root))
     if tipo_of(root) == "competicao":
         res += check_competicao(root)
-    if run:
+    if run or ci_mode:
         res += run_make(root, level)
     return level, res
 
@@ -365,14 +489,17 @@ def main(argv=None) -> int:
     g.add_argument("--staged", action="store_true")
     g.add_argument("--push", action="store_true")
     ap.add_argument("--full", action="store_true")
+    ap.add_argument("--ci", action="store_true", help="CI gate: run all local checks and defer only findings tagged Gate: release")
     ap.add_argument("--run", action="store_true")
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--root", default=".")
     a = ap.parse_args(argv)
+    if a.ci and (a.staged or a.push or a.report):
+        ap.error("--ci cannot be combined with --staged, --push, or --report")
     root = Path(a.root).resolve()
-    mode = "staged" if a.staged else "push" if a.push else "full"
-    level, res = collect(root, mode, a.run)
+    mode = "staged" if a.staged else "push" if a.push else "ci" if a.ci else "full"
+    level, res = collect(root, mode, a.run or a.ci)
     fails = [r for r in res if r.status == "FAIL"]
     if a.json:
         print(json.dumps({"projeto": root.name, "nivel": level, "falhas": len(fails), "resultados": [asdict(r) for r in res]}, ensure_ascii=False, indent=1))

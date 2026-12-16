@@ -31,8 +31,10 @@ class Evaluate(unittest.TestCase):
     def test_no_runs_is_none(self):
         self.assertEqual(ci.evaluate([]).state, "none")
 
-    def test_skipped_and_neutral_are_green(self):
-        self.assertEqual(ci.evaluate([run("CI", conclusion="skipped"), run("X", conclusion="neutral")]).state, "green")
+    def test_skipped_and_neutral_are_not_green(self):
+        for conclusion in ("skipped", "neutral"):
+            with self.subTest(conclusion=conclusion):
+                self.assertEqual(ci.evaluate([run("CI", conclusion=conclusion)]).state, "red")
 
     def test_unknown_or_empty_completed_conclusions_are_not_green(self):
         for conclusion in ("", None, "future_status"):

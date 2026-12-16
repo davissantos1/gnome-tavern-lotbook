@@ -223,7 +223,7 @@ class GateCheckExtendedTests(unittest.TestCase):
         self._write_file("docs/reviews/review1.md", "construtor: agent1\nrevisor: agent2\n\n### Finding\nSeveridade: Crítica\nStatus: ABERTO")
         result = gate_check.check_reviews(self.root)
         self.assertEqual(result.status, "FAIL")
-        self.assertIn("crítico/alto ABERTO", result.detalhe)
+        self.assertIn("critical/high finding OPEN", result.detalhe)
 
     def test_check_status_evidence_pass(self):
         self._write_file("docs/STATUS.md", "| `make test` | PASS |\n| `python -m pytest` | PASS |\n")

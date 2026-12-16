@@ -1,0 +1,2 @@
+4ef644ae5133c15af15ae6071fb1689ec0267de6642743bf0665938c221bcb3e  realms/lotbook/lotbook.gno
+3f1dc638d66e9017aca1fb97a079ee41b9dcde7439745a51332e8defed80089e  realms/lotbook/lotbook_test.gno

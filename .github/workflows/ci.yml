@@ -19,12 +19,16 @@ jobs:
     # arbitrary code on the runner machine. Use hosted runners instead;
     # install dependencies as needed.
     runs-on: [ubuntu-latest]
+    permissions:
+      actions: read
+      contents: read
     env:
       GNO_INSTALL_ROOT: ${{ runner.temp }}/gno-toolchain
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -34,8 +38,7 @@ jobs:
       - name: Setup
         run: make setup
 
-      - name: Local CI checks (lint, tests, security, mutation)
-        run: make ci
-
       - name: Quality gate (level from QUALIDADE.md)
-        run: python3 scripts/gate_check.py --full
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/gate_check.py --ci --run

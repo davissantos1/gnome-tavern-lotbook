@@ -15,8 +15,10 @@ class GateCheckCoverageTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
+        self.original_cwd = Path.cwd()
 
     def tearDown(self):
+        os.chdir(self.original_cwd)
         self.temp_dir.cleanup()
 
     def _write_file(self, path: str, content: str = ""):
@@ -61,19 +63,19 @@ class GateCheckCoverageTests(unittest.TestCase):
         mutation_runs = [timeout for args, timeout in calls if args == ["make", "mutation"]]
         self.assertEqual(mutation_runs, [3600])
 
-    def test_remote_ci_red_fails_green_passes_and_missing_warns(self):
-        for code, expected in ((1, "FAIL"), (0, "PASS"), (3, "WARN"), (4, "WARN")):
+    def test_remote_ci_unavailable_is_warning_when_ci_is_advisory(self):
+        for code, expected in ((1, "WARN"), (0, "PASS"), (3, "WARN"), (4, "WARN")):
             with self.subTest(code=code):
                 self._write_file("scripts/ci_status.py", f"import sys\nsys.exit({code})\n")
-                self.assertEqual(gate_check.check_remote_ci(self.root).status, expected)
+                self.assertEqual(gate_check.check_remote_ci(self.root, required=False).status, expected)
         (self.root / "scripts" / "ci_status.py").unlink()
-        self.assertEqual(gate_check.check_remote_ci(self.root).status, "WARN")
+        self.assertEqual(gate_check.check_remote_ci(self.root, required=False).status, "WARN")
 
-    def test_remote_ci_is_skipped_inside_github_actions(self):
+    def test_remote_ci_does_not_skip_red_run_inside_github_actions(self):
         self._write_file("scripts/ci_status.py", "import sys\nsys.exit(1)\n")
         with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
             result = gate_check.check_remote_ci(self.root)
-        self.assertEqual(result.status, "PASS")
+        self.assertEqual(result.status, "FAIL")
 
     def test_check_git_not_a_repo(self):
         """Test check_git when not a git repo (line 132)"""

@@ -17,9 +17,9 @@ ZERO = "0" * 40
 GUIDE = "Use `make ship` (push to ci/<sha>, wait for green, then main). See docs/protocolo/10_CI_Verde_Ou_Nada.md"
 
 
-def _status(sha: str) -> int:
+def _status(sha: str, branch: str) -> int:
     here = Path(__file__).with_name("ci_status.py")
-    return subprocess.run([sys.executable, str(here), "--sha", sha], check=False).returncode
+    return subprocess.run([sys.executable, str(here), "--sha", sha, "--branch", branch], check=False).returncode
 
 
 def decide(remote_ref: str, local_sha: str, status=_status, override: str | None = None) -> tuple[int, str]:
@@ -27,13 +27,14 @@ def decide(remote_ref: str, local_sha: str, status=_status, override: str | None
         return 0, ""
     if local_sha == ZERO:
         return 1, f"pre-push: deletion of protected branch {remote_ref.rsplit('/', 1)[-1]} DENIED"
-    code = status(local_sha)
+    ci_branch = f"ci/{local_sha[:12]}"
+    code = status(local_sha, ci_branch)
     if code == 0:
         return 0, ""
     reason_text = (override or "").strip()
     if reason_text:
         return 0, f"pre-push: OVERRIDE accepted ({reason_text}); CI was not green (code {code})"
-    reason = {1: "CI is RED", 2: "CI is still running", 3: "no CI result for this commit",
+    reason = {1: "CI is RED", 2: "CI is still running", 3: f"no CI result for {ci_branch}",
               4: "cannot read GitHub (gh)"}.get(code, f"CI status {code}")
     return 1, f"pre-push: push to {remote_ref.rsplit('/', 1)[-1]} DENIED: {reason}. {GUIDE}"
 
@@ -43,7 +44,7 @@ def main() -> int:
     sha = os.environ.get("PRE_COMMIT_TO_REF", "")
     if not ref or not sha:
         return 0  # not invoked by pre-commit pre-push; nothing to judge
-    code, msg = decide(ref, sha, override=os.environ.get("CI_OVERRIDE"))
+    code, msg = decide(ref, sha, status=_status, override=os.environ.get("CI_OVERRIDE"))
     if msg:
         print(msg, file=sys.stderr)
     return code
