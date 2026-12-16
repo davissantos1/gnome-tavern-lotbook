@@ -1,5 +1,56 @@
 # Lotbook status
 
+## First green remote CI — 2026-12-16 03:01 UTC
+
+Run `49704398134` (branch `ci/bd8dad178522`, commit `bd8dad1`, whose only non-doc parent is the
+reviewed `672c354`) finished **success** in 12m37s. Inside the job, the gate printed
+`PASS CI remoto verde -> current ci/<sha> Actions run`, `PASS make test`, `PASS make lint`,
+`PASS make security`, `PASS make mutation` and **`0 falha(s), 0 aviso(s)`** — the Semgrep fix is
+what turned `make security` green, and the release-only REV-08 gate stays deferred in `--ci` mode
+by design.
+
+This is the first green remote CI for this repository, so the gate's "remote CI green" item now has
+real evidence for this SHA. It is not a release: nothing was pushed to `main`, deployed, signed,
+published or submitted. What remains before `make ship` is the release gate itself (REV-08: Onyx
+deploy, public repo, demo video), which is owner-only work.
+
+## Quality gate reached make security and failed on a missing Semgrep — 2026-12-16 02:45 UTC
+
+With the workflow loading again, run `49700491398` (branch `ci/fc7abf239ce5`) executed the real gate
+and exposed the next defect: `PASS make test`, `PASS make lint`, then
+`FAIL make security` with `make: semgrep: No such file or directory` (`Error 127`). The runner only
+has what `make setup` installs, and `setup` installed the Gno toolchain and gitleaks but not Semgrep,
+while `make security` calls `semgrep scan`. The same run produced the first `PASS CI remoto verde`
+in the gate, because the gate now reads the run for the pushed `ci/<sha>` branch.
+
+Fix, reviewed and pushed as candidate `672c354` (`bd8dad1` adds only the review records):
+
+- New `scripts/setup_semgrep_ci.sh`: reuses a Semgrep at the pinned version already on `PATH` or in
+  the managed virtualenv; otherwise creates an isolated virtualenv and installs from
+  `scripts/semgrep_lock_ci.txt` with `pip --require-hashes --only-binary=:all:`. A tampered artifact
+  is refused instead of executed. All three failure paths remove the partial virtualenv, and
+  `GITHUB_PATH` is appended only after the version check.
+- `scripts/semgrep_lock_ci.txt`: 67 pinned distributions with sha256, resolved for CPython 3.12 on
+  x86_64 Linux; the header carries the exact regeneration command. Validated with
+  `pip install --dry-run --ignore-installed --only-binary=:all: --platform manylinux_2_34_x86_64
+  --platform manylinux2014_x86_64 --platform manylinux_2_17_x86_64 --python-version 3.12
+  --require-hashes -r scripts/semgrep_lock_ci.txt` → exit 0.
+- `Makefile`: `security` runs `SEMGREP_SEND_METRICS=off semgrep scan …` (telemetry off; rule sets and
+  `--error` unchanged), `setup` runs the installer, `lint` syntax-checks it.
+- Tests: six setup tests (hash-pinned install asserted through the fabricated pip's logged argv,
+  `PATH` reuse, managed-install reuse with `GITHUB_PATH`, refusal of a mismatched install, refusal of
+  a non-venv path, cleanup after a failed install) plus a configuration test that keeps every binary
+  `make security` runs installed by `make setup` and every lock line hash-pinned.
+
+Verification on `672c354`: `make test` **418 Python tests OK** plus the full Gno suite `ok`,
+`make lint` exit 0, `git diff --check` exit 0, `make security` exit 0 locally, and
+`gate_check.py --root . --full` **2 failures / 0 warnings** (no CI run yet for the new SHA; REV-08).
+**Muse:** round 1 FAIL on `07d88c2` (weak integrity, tests over-claiming); round 2 **PASS**
+(technical only) on `672c354`, with four non-blocking notes recorded in
+`docs/reviews/2026-12-16_muse_semgrep_setup_review_r2.md`. The exact SHA was pushed to
+`ci/bd8dad178522`; the run for it must be read before anyone claims green CI. No deploy,
+publication, signature or submission.
+
 ## CI workflow rejected by GitHub — 2026-12-16 02:15 UTC
 
 The first remote CI run (push of `933da81` to private branch `ci/933da81`) completed in 0 s with
