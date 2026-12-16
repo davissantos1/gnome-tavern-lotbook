@@ -6,10 +6,11 @@
 # installed by `make setup`; on ci/fc7abf239ce5 (run 49700491398) the gate
 # failed with "semgrep: No such file or directory" because nothing installed it.
 #
-# The install is isolated in its own virtualenv under the toolchain root so it
-# never touches the runner's system Python, is pinned to one exact version, and
-# is verified after installation. Metrics are disabled: the scan must not phone
-# home with repository content.
+# The install is isolated in its own virtualenv under the toolchain root and is
+# hash-pinned: `scripts/semgrep_lock_ci.txt` lists Semgrep and every transitive
+# dependency with its sha256, and pip runs with `--require-hashes`, so a
+# tampered or substituted artifact is refused instead of executed. Metrics are
+# disabled because the scan must not ship repository content to the vendor.
 set -euo pipefail
 
 readonly VERSION="1.185.0"
@@ -17,10 +18,19 @@ readonly TOOL_HOME="${GNO_INSTALL_ROOT:-$(pwd)/.tmp/gno-toolchain}"
 readonly VENV="$TOOL_HOME/semgrep-venv"
 readonly BIN_DIR="$VENV/bin"
 readonly SEMGREP="$BIN_DIR/semgrep"
-
-command -v python3 >/dev/null
+readonly LOCK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/semgrep_lock_ci.txt"
 
 export SEMGREP_SEND_METRICS=off
+
+command -v python3 >/dev/null
+[[ -r "$LOCK" ]] || { echo "missing hash lock: $LOCK" >&2; exit 1; }
+
+# A pinned Semgrep already on PATH (developer machine, preinstalled image) is
+# used as is: same version, same rule sets, nothing to install.
+if command -v semgrep >/dev/null && semgrep --version 2>/dev/null | grep -Fxq "$VERSION"; then
+  echo "Semgrep $VERSION already available on PATH."
+  exit 0
+fi
 
 if [[ -x "$SEMGREP" ]]; then
   if "$SEMGREP" --version 2>/dev/null | grep -Fxq "$VERSION"; then
@@ -38,12 +48,22 @@ if [[ -e "$VENV" ]]; then
   exit 1
 fi
 
-python3 -m venv "$VENV"
-"$BIN_DIR/python" -m pip install \
+if ! python3 -m venv "$VENV"; then
+  rm -rf "$VENV"
+  echo "could not create the Semgrep virtualenv at $VENV" >&2
+  exit 1
+fi
+if ! "$BIN_DIR/python" -m pip install \
   --disable-pip-version-check \
   --no-input \
   --quiet \
-  "semgrep==$VERSION"
+  --require-hashes \
+  --only-binary=:all: \
+  -r "$LOCK"; then
+  rm -rf "$VENV"
+  echo "hash-pinned Semgrep install failed; removed the partial virtualenv" >&2
+  exit 1
+fi
 
 if ! "$SEMGREP" --version 2>/dev/null | grep -Fxq "$VERSION"; then
   rm -rf "$VENV"
@@ -53,4 +73,4 @@ fi
 if [[ -n "${GITHUB_PATH:-}" ]]; then
   printf '%s\n' "$BIN_DIR" >> "$GITHUB_PATH"
 fi
-echo "Installed Semgrep $VERSION into an isolated virtualenv."
+echo "Installed Semgrep $VERSION from the hash-pinned lock."

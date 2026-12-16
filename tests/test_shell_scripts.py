@@ -64,6 +64,7 @@ class ShellScriptTests(unittest.TestCase):
         (self.root / "scripts").mkdir()
         for name in SCRIPTS:
             shutil.copy2(REPO_ROOT / "scripts" / name, self.root / "scripts" / name)
+        shutil.copy2(REPO_ROOT / "scripts" / "semgrep_lock_ci.txt", self.root / "scripts" / "semgrep_lock_ci.txt")
         (self.root / "realms" / "lotbook").mkdir(parents=True)
         (self.root / "realms" / "lotbook" / "lotbook.gno").write_text("package lotbook\n", encoding="utf-8")
         (self.root / "secrets").mkdir()
@@ -1395,8 +1396,8 @@ class ShellScriptTests(unittest.TestCase):
         self.assertEqual(self.log_lines(), [])
 
     # -- setup_semgrep_ci.sh ---------------------------------------------
-    def fake_venv_python(self, version="1.185.0"):
-        """Stub python3 so `-m venv` fabricates an isolated venv with a Semgrep of `version`."""
+    def fake_venv_python(self, version="1.185.0", pip_rc="0"):
+        """Stub python3: `-m venv` fabricates a venv whose pip logs its argv and installs a fake Semgrep."""
         self.stub(
             "python3",
             'if [[ "$1" == "-m" && "$2" == "venv" ]]; then\n'
@@ -1407,17 +1408,23 @@ class ShellScriptTests(unittest.TestCase):
             f'printf \'%s\\n\' \'{version}\'\n'
             'SEMGREP_STUB_EOF\n'
             '  chmod +x "$venv/bin/semgrep"\n'
-            '  printf \'#!/bin/sh\\nexit 0\\n\' > "$venv/bin/python"\n'
+            '  cat > "$venv/bin/python" <<\'PIP_STUB_EOF\'\n'
+            '#!/bin/bash\n'
+            'printf "python" >> "$STUB_LOG"; for a in "$@"; do printf " %s" "$a" >> "$STUB_LOG"; done; printf "\\n" >> "$STUB_LOG"\n'
+            f'exit {pip_rc}\n'
+            'PIP_STUB_EOF\n'
             '  chmod +x "$venv/bin/python"\n'
             '  exit 0\n'
             'fi\n'
             'exec "$REAL_PYTHON" "$@"\n',
         )
 
-    def test_setup_semgrep_installs_pinned_version_into_isolated_venv(self):
+    def test_setup_semgrep_installs_from_the_hash_pinned_lock(self):
         install_root = self.root / "gno-install"
         github_path = self.root / "github-path"
         github_path.write_text("", encoding="utf-8")
+        # A mismatched ambient Semgrep must not short-circuit the install.
+        self.stub("semgrep", 'printf \'%s\\n\' \'0.0.0\'\n')
         self.fake_venv_python()
         r = self.run_script(
             "setup_semgrep_ci.sh",
@@ -1427,8 +1434,25 @@ class ShellScriptTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Installed Semgrep 1.185.0", r.stdout)
         self.assertEqual(github_path.read_text(encoding="utf-8"), f"{install_root / 'semgrep-venv' / 'bin'}\n")
+        pip_calls = [ln for ln in self.log_lines() if ln.startswith("python -m pip install")]
+        self.assertEqual(len(pip_calls), 1)
+        self.assertIn("--require-hashes", pip_calls[0])
+        self.assertIn("-r", pip_calls[0])
+        self.assertIn(str(self.root / "scripts" / "semgrep_lock_ci.txt"), pip_calls[0])
+
+    def test_setup_semgrep_reuses_pinned_semgrep_already_on_path(self):
+        self.stub("semgrep", 'printf \'%s\\n\' \'1.185.0\'\n')
+        r = self.run_script("setup_semgrep_ci.sh", GNO_INSTALL_ROOT=str(self.root / "gno-install"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("already available on PATH", r.stdout)
+        self.assertFalse((self.root / "gno-install" / "semgrep-venv").exists())
+
+    def hide_ambient_semgrep(self):
+        """Shadow a developer machine's real Semgrep so only the managed install is under test."""
+        self.stub("semgrep", 'printf \'%s\\n\' \'0.0.0\'\n')
 
     def test_setup_semgrep_reuses_pinned_install_and_exports_ci_path(self):
+        self.hide_ambient_semgrep()
         install_root = self.root / "gno-install"
         bin_dir = install_root / "semgrep-venv" / "bin"
         bin_dir.mkdir(parents=True)
@@ -1448,6 +1472,7 @@ class ShellScriptTests(unittest.TestCase):
         self.assertEqual(self.log_lines(), [])
 
     def test_setup_semgrep_refuses_mismatched_existing_install(self):
+        self.hide_ambient_semgrep()
         install_root = self.root / "gno-install"
         bin_dir = install_root / "semgrep-venv" / "bin"
         bin_dir.mkdir(parents=True)
@@ -1458,6 +1483,25 @@ class ShellScriptTests(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("refusing to replace", r.stderr)
         self.assertIn("0.0.0", binary.read_text(encoding="utf-8"))
+
+    def test_setup_semgrep_refuses_to_reuse_a_non_venv_path(self):
+        self.hide_ambient_semgrep()
+        install_root = self.root / "gno-install"
+        install_root.mkdir(parents=True)
+        (install_root / "semgrep-venv").write_text("not a virtualenv\n", encoding="utf-8")
+        r = self.run_script("setup_semgrep_ci.sh", GNO_INSTALL_ROOT=str(install_root))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("refusing to reuse", r.stderr)
+        self.assertEqual((install_root / "semgrep-venv").read_text(encoding="utf-8"), "not a virtualenv\n")
+
+    def test_setup_semgrep_removes_the_venv_when_the_pinned_install_fails(self):
+        install_root = self.root / "gno-install"
+        self.stub("semgrep", 'printf \'%s\\n\' \'0.0.0\'\n')
+        self.fake_venv_python(pip_rc="1")
+        r = self.run_script("setup_semgrep_ci.sh", GNO_INSTALL_ROOT=str(install_root))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("hash-pinned Semgrep install failed", r.stderr)
+        self.assertFalse((install_root / "semgrep-venv").exists())
 
     def prepare_mainnet_deploy(
         self,

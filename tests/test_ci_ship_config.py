@@ -155,9 +155,20 @@ class ContinuousIntegrationConfigTests(unittest.TestCase):
         script = (ROOT / "scripts/setup_semgrep_ci.sh").read_text(encoding="utf-8")
         pinned = re.search(r'^readonly VERSION="(\d+\.\d+\.\d+)"$', script, re.MULTILINE)
         self.assertIsNotNone(pinned, "installer must pin an exact Semgrep version")
-        self.assertIn('"semgrep==$VERSION"', script)
+        self.assertIn("--require-hashes", script)
+        self.assertIn('"$VENV"', script)
         self.assertIn("SEMGREP_SEND_METRICS", script)
         self.assertNotIn("pip install semgrep", script)
+        lock = (ROOT / "scripts/semgrep_lock_ci.txt").read_text(encoding="utf-8")
+        pinned_lines = [line for line in lock.splitlines() if line and not line.startswith("#")]
+        self.assertTrue(pinned_lines, "hash lock must pin at least Semgrep")
+        for line in pinned_lines:
+            with self.subTest(line=line):
+                self.assertRegex(line, r"^[A-Za-z0-9._-]+==[^ ]+ --hash=sha256:[0-9a-f]{64}$")
+        self.assertTrue(
+            any(line.startswith(f"semgrep=={pinned.group(1)} ") for line in pinned_lines),
+            "the lock must pin the same Semgrep version the installer verifies",
+        )
 
     def test_ship_waits_for_ci_branch_before_updating_main(self):
         script = (ROOT / "scripts/ship.sh").read_text(encoding="utf-8")
